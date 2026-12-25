@@ -183,7 +183,9 @@ def collect_uploads(config: dict[str, str], root: Path = ROOT) -> list[Upload]:
         if not is_publishable(rel):
             continue
         key = f"{prefix}/{rel.as_posix()}" if prefix else rel.as_posix()
-        uploads.append(Upload(path, key, content_type_for(path)))
+        # by the path inside publish_dir: neither the checkout's parents nor
+        # the destination prefix may make a file a style
+        uploads.append(Upload(path, key, content_type_for(rel)))
     return uploads
 
 
@@ -555,8 +557,8 @@ def phases(uploads: list[Upload]) -> list[tuple[str, list[Upload]]]:
         return u.local.name in ("catalog.json", "collection.json")
 
     def is_style(u: Upload) -> bool:
-        # by key, which is relative to the publish root, not the checkout
-        return u.local.name.endswith(".json") and "/styles/" in f"/{u.key}"
+        # the content type was set from the path inside publish_dir
+        return u.content_type == STYLE_TYPE
 
     data = [u for u in uploads if not u.local.name.endswith(".json")]
     styles = [u for u in uploads if is_style(u)]

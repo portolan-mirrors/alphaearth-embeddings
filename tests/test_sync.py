@@ -66,6 +66,7 @@ def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE, pub
     sync.fetch_checksums = lambda: False
     if published is SKIP:
         sync.require_current_checkout = lambda *a: None
+        sync.fetch_published_collection = lambda: {"assets": {}}
     else:
         sync.require_current_checkout = REAL_CHECK
         sync.fetch_published_collection = lambda: published
@@ -145,10 +146,12 @@ with tempfile.TemporaryDirectory() as d:
     def local(assets):
         (coll / "collection.json").write_text(json.dumps({"assets": assets}))
 
+    last_steps = []
+
     def attempt(published, new=None):
         try:
-            run_main(tmp, two, new or [two[0], (A + ".tiff", 10, "e9-3")] + BASE[1:],
-                     ["--full"], published=published)
+            last_steps[:] = run_main(tmp, two, new or [two[0], (A + ".tiff", 10, "e9-3")] + BASE[1:],
+                     ["--full"], published=published)[2]
         except SystemExit as exc:
             return str(exc)
         return None
@@ -162,8 +165,12 @@ with tempfile.TemporaryDirectory() as d:
     err = attempt(stale)
     check(err is not None and "overview-2023" in err and "git pull" in err,
           f"an untouched overview that differs from the bucket stops the sync: {err}")
-    err = attempt(None)
-    check(err is not None and "2023" in err, f"no published collection and a kept year stops: {err}")
+    roles = dict(pub, assets=dict(pub["assets"], **{"overview-2023": {
+        "file:checksum": "a", "roles": ["overview"], "start_datetime": "x"}}))
+    check(attempt(roles) is None, "roles and dates that assemble.py regenerates do not count")
+    check(attempt(None) is None, "no published collection: no stop")
+    built = [a[0] for s_, a in last_steps if s_ == "make_overview.py"]
+    check(sorted(built) == ["2023", "2024"], f"... and every overview is rebuilt: {built}")
     newthumb = dict(pub, assets=dict(pub["assets"], thumbnail={"file:checksum": "1220beef"}))
     err = attempt(newthumb, new=[(two[0][0], 9, "d2")] + BASE)  # 2023 only: no thumbnail render
     check(err is not None and "thumbnail" in err, f"a stale local thumbnail stops the sync: {err}")

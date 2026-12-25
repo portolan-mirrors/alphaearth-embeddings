@@ -171,8 +171,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # --- upload order: referenced files before the documents that link them ----
 def _u(rel: str) -> Upload:
-    # a checkout under a directory named styles must not make everything a style
-    return Upload(Path("/styles/c") / rel, "p/" + rel, "x")
+    # neither a checkout nor a prefix named styles makes everything a style
+    return Upload(Path("/styles/c") / rel, "styles/" + rel, content_type_for(Path(rel)))
 
 ordered = phases([_u("catalog.json"), _u("c/2017/catalog.json"), _u("c/2017/z/b/i.json"),
                   _u("c/collection.json"), _u("c/items.parquet"), _u("c/styles/s.json"),
@@ -181,14 +181,25 @@ names = {name: [u.key for u in batch] for name, batch in ordered}
 check([n for n, _ in ordered] == ["data", "styles", "items", "catalogs at depth 3",
                                   "catalogs at depth 2", "catalogs at depth 1"],
       f"phases in order, one per catalog depth: {[n for n, _ in ordered]}")
-check(set(names["data"]) == {"p/c/items.parquet", "p/c/README.md"}, "data and docs go first")
-check(names["styles"] == ["p/c/styles/s.json"], "styles after the data they point at")
-check(names["items"] == ["p/c/2017/z/b/i.json"], "items before any catalog")
+check(set(names["data"]) == {"styles/c/items.parquet", "styles/c/README.md"}, "data and docs go first")
+check(names["styles"] == ["styles/c/styles/s.json"], "styles after the data they point at")
+check(names["items"] == ["styles/c/2017/z/b/i.json"], "items before any catalog")
 keys = [u.key for _, batch in ordered for u in batch]
 check(len(keys) == len(set(keys)) == 7, "each upload is in exactly one phase")
-check(names["catalogs at depth 3"] == ["p/c/2017/catalog.json"]
-      and names["catalogs at depth 1"] == ["p/catalog.json"],
+check(names["catalogs at depth 3"] == ["styles/c/2017/catalog.json"]
+      and names["catalogs at depth 1"] == ["styles/catalog.json"],
       "catalogs deepest first, the root alone at the very end")
+
+# the content type comes from the path inside publish_dir, not the checkout
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp) / "styles"
+    write(root / "catalog" / "c" / "collection.json", "{}")
+    write(root / "catalog" / "c" / "styles" / "s.json", "{}")
+    got = {u.key: u.content_type for u in
+           collect_uploads({"write_prefix": "s3://b/styles/p", "publish_dir": "catalog"}, root)}
+    check(got["styles/p/c/collection.json"] == "application/json"
+          and got["styles/p/c/styles/s.json"] == "application/vnd.mapbox.style+json",
+          f"a checkout or prefix named styles does not change content types: {got}")
 
 # a symlinked publish_dir is refused too
 with tempfile.TemporaryDirectory() as tmp:

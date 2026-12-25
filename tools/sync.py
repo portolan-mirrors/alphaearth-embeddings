@@ -176,28 +176,32 @@ def sha256_multihash(path: Path) -> str:
     return "1220" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# the overview fields assemble.py keeps; it regenerates roles and the dates
+KEPT_FIELDS = ("href", "type", "file:size", "file:checksum")
+
+
 def require_current_checkout(rebuilt: list[int], surviving: list[int],
-                             thumbnail: int | None) -> None:
+                             thumbnail: int | None, published: dict | None) -> None:
     """Stop unless the tracked metadata of what is not rebuilt matches the bucket.
 
     An incremental rebuild keeps collection.json's entries for the overviews
     it does not rebuild, and the local thumbnail when it does not render one.
     In a checkout older than the last CI publication those describe files the
     bucket no longer holds, so the sync stops and asks for a git pull instead
-    of publishing them. A first publication, with nothing in the bucket yet,
-    must rebuild every overview.
+    of publishing them. With nothing published, rebuild() rebuilds everything.
     """
     kept = [y for y in surviving if y not in rebuilt]
-    published = fetch_published_collection()
     if published is None:
-        if kept:
-            raise SystemExit(f"no published collection.json to check the overviews of {kept} "
-                             "against: rebuild them all (tools/make_overview.py) first")
         return
+
+    def kept_fields(asset: dict | None) -> dict | None:
+        return None if asset is None else {k: asset.get(k) for k in KEPT_FIELDS}
+
     local = json.loads((COLL / "collection.json").read_text())["assets"]
     remote = published.get("assets", {})
     stale = [f"overview-{y}" for y in kept
-             if f"overview-{y}" not in remote or remote[f"overview-{y}"] != local.get(f"overview-{y}")]
+             if f"overview-{y}" not in remote
+             or kept_fields(remote[f"overview-{y}"]) != kept_fields(local.get(f"overview-{y}"))]
     if thumbnail is None:
         png = COLL / "thumbnail.png"
         want = remote.get("thumbnail", {}).get("file:checksum")
@@ -208,9 +212,16 @@ def require_current_checkout(rebuilt: list[int], surviving: list[int],
                          "git pull (CI may have published since), then sync again")
 
 
-def rebuild(years: list[int], thumbnail: int | None, surviving: list[int]) -> None:
+def rebuild(years: list[int], thumbnail: int | None, surviving: list[int]) -> list[int]:
+    """Rebuild the tree; returns the years whose overviews were rebuilt."""
+    published = fetch_published_collection()
+    if published is None and set(surviving) - set(years):
+        # nothing published to keep metadata from: build every overview
+        print("no published collection.json: rebuilding every overview and the thumbnail")
+        years = sorted(surviving)
+        thumbnail = years[-1] if years else None
     set_aside_overviews(years)
-    require_current_checkout(years, surviving, thumbnail)
+    require_current_checkout(years, surviving, thumbnail, published)
     if not CHECKSUMS.exists():
         fetch_checksums()
     run("checksums.py", str(LISTING), str(CHECKSUMS))
@@ -223,6 +234,7 @@ def rebuild(years: list[int], thumbnail: int | None, surviving: list[int]) -> No
     if thumbnail is not None:
         run("make_thumbnail.py", str(thumbnail))
     run("assemble.py")
+    return years
 
 
 def main() -> int:
@@ -275,8 +287,8 @@ def main() -> int:
         # The publisher's index supplies the footprints and grid of every
         # item: rebuild the items, the coverage and the tree, no overview.
         print(f"{INDEX} changed without a COG or VRT moving: rebuilding the items")
-        rebuild([], None, sorted(cog_years(new)))
-        output(changed="true", state="true", years="")
+        years = rebuild([], None, sorted(cog_years(new)))
+        output(changed="true", state="true", years=",".join(str(y) for y in years))
         print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")
         return 0
     if not moved and not args.force:
@@ -290,7 +302,7 @@ def main() -> int:
     new_years = sorted(cog_years(new))
     newest_moved = bool(new_years) and (not old_years or old_years[-1] != new_years[-1])
     thumbnail = new_years[-1] if new_years and (new_years[-1] in years or newest_moved) else None
-    rebuild(years, thumbnail, new_years)
+    years = rebuild(years, thumbnail, new_years)
     output(changed="true", state="true", years=",".join(str(y) for y in years))
     print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")
     return 0

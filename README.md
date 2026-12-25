@@ -160,10 +160,21 @@ env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm \
 COG withdrawn upstream therefore stays in the bucket, absent from
 `items.parquet` and unreachable from the current root catalog. When a whole
 block, zone or year is withdrawn, its old subcatalogs and their README and
-AGENTS.md stay too, still linking those items. After the publication that
-dropped them has finished, delete by hand every object under the year
-folders that has no file at the same path under `catalog/`: obsolete
-subcatalogs, their documents and their items alike. It uploads data and
+AGENTS.md stay too, still linking those items. A withdrawn year also leaves
+its `overviews/aef-<year>-overview.tif`, which the published collection no
+longer lists.
+
+Delete them by hand, and only from a baseline that is the latest
+publication: a checkout at the commit the last successful sync made, with
+the tree rebuilt from the published index (`tools/assemble.py
+--from-published`), and with the sync workflow disabled in the Actions tab
+until the deletion is done, so no publication runs between the comparison
+and the deletion. A fresh or older checkout is not a baseline: the year
+folders are not in git. Then delete every object under the year folders
+that has no file at the same path under `catalog/` (obsolete subcatalogs,
+their documents and their items alike), and the overview of a year the
+published collection no longer lists. Keep the overviews of surviving
+years, which a checkout may lack locally. It uploads data and
 documents first, then styles, then item JSON, then catalogs and collections
 one depth at a time, deepest first, and stops at the first failed phase, so a published catalog never
 links a file that failed to upload. Re-running it resumes: unchanged files

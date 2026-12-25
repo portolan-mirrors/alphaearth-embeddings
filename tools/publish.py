@@ -167,6 +167,8 @@ def collect_uploads(config: dict[str, str], root: Path = ROOT) -> list[Upload]:
     """
     _, prefix = split_s3_uri(config["write_prefix"])
     base = root / config["publish_dir"]
+    if base.is_symlink():
+        sys.exit(f"refusing to publish through a symlinked publish_dir: {base}")
     if not base.is_dir():
         sys.exit(f"publish_dir does not exist: {base}")
     uploads = []
@@ -524,7 +526,7 @@ def main() -> int:
         sys.exit(f"cannot build an AWS session: {exc}")
 
     done = 0
-    for name, batch in phases(changed):
+    for name, batch in phases(changed):  # each phase is a barrier
         if not batch:
             continue
         print(f"phase: {name} ({len(batch)} file(s))", flush=True)
@@ -543,22 +545,30 @@ def main() -> int:
 def phases(uploads: list[Upload]) -> list[tuple[str, list[Upload]]]:
     """The uploads in the order that keeps every published reference resolvable.
 
-    Data, documents and styles go first, then item JSON, then the catalogs
-    and collections, deepest first, so a catalog is replaced only after
-    everything it links is in place. A failed phase stops the run before the
-    documents that would point at a missing file.
+    Data and documents go first, then the styles (they point at the data),
+    then item JSON, then the catalogs and collections one depth at a time,
+    deepest first, so a catalog is replaced only after everything it links is
+    in place. main() uploads one phase at a time and stops at the first
+    failed phase, before the documents that would point at a missing file.
     """
     def is_node(u: Upload) -> bool:
         return u.local.name in ("catalog.json", "collection.json")
 
-    def is_asset(u: Upload) -> bool:
-        return not u.local.name.endswith(".json") or "styles" in u.local.parts
+    def is_style(u: Upload) -> bool:
+        return u.local.name.endswith(".json") and "styles" in u.local.parts
 
-    assets = [u for u in uploads if is_asset(u)]
-    rest = [u for u in uploads if not is_asset(u)]
-    items = [u for u in rest if not is_node(u)]
-    nodes = sorted((u for u in rest if is_node(u)), key=lambda u: -len(u.local.parts))
-    return [("assets", assets), ("items", items), ("catalogs", nodes)]
+    data = [u for u in uploads if not u.local.name.endswith(".json")]
+    styles = [u for u in uploads if is_style(u)]
+    items = [u for u in uploads if u.local.name.endswith(".json")
+             and not is_style(u) and not is_node(u)]
+    out = [("data", data), ("styles", styles), ("items", items)]
+    by_depth: dict[int, list[Upload]] = {}
+    for u in uploads:
+        if is_node(u):
+            by_depth.setdefault(u.key.count("/"), []).append(u)
+    for depth in sorted(by_depth, reverse=True):
+        out.append((f"catalogs at depth {depth}", by_depth[depth]))
+    return out
 
 
 if __name__ == "__main__":

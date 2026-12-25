@@ -40,7 +40,7 @@ def write_listing(path: Path, rows) -> None:
           "checksum_algorithm": "CRC64NVME"} for k, s, e in rows]), path)
 
 
-def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE):
+def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE, published=None):
     listing, previous = tmp / "listing.parquet", tmp / "previous.parquet"
     out = tmp / "gh-output"
     out.write_text("")
@@ -61,6 +61,7 @@ def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE):
     sync.probe = lambda: json.loads(json.dumps(probe_new))
     sync.previous_probe = lambda: None if probe_old is None else json.loads(json.dumps(probe_old))
     sync.fetch_checksums = lambda: False
+    sync.fetch_published_collection = lambda: published
     sync.LISTING, sync.PREVIOUS = listing, previous
     sync.DIFF, sync.PROBE = tmp / "sync" / "diff.json", tmp / "sync" / "upstream.json"
     sync.CHECKSUMS = tmp / "checksums.parquet"
@@ -113,6 +114,23 @@ with tempfile.TemporaryDirectory() as d:
     rc, names, steps, out, report = run_main(tmp, BASE, vrt_moved, ["--full"])
     check(report["changed"] == 1 and "build_items.py" in names and "make_overview.py" not in names,
           f"a replaced VRT rebuilds the items only: {names}")
+
+    # no probe state, but the listings show a changed index: rebuild the items
+    rc, names, _, out, report = run_main(tmp, BASE, BASE[:3] + [("aef_index.parquet", 5, "i9")],
+                                         probe_old=None)
+    check("changed=true" in out and "build_items.py" in names,
+          f"an index change seen in the listings alone rebuilds the items: {names}")
+
+    # an incremental rebuild takes the untouched years' overview assets from the bucket
+    coll = tmp / "coll"
+    coll.mkdir(parents=True, exist_ok=True)
+    (coll / "collection.json").write_text(json.dumps({"assets": {
+        "overview-2023": {"file:checksum": "old"}, "overview-2024": {"file:checksum": "local"}}}))
+    pub = {"assets": {"overview-2023": {"file:checksum": "new"}, "overview-2024": {"file:checksum": "pub"}}}
+    run_main(tmp, BASE, [(A + ".tiff", 10, "e9-3")] + BASE[1:], ["--full"], published=pub)
+    got = json.loads((coll / "collection.json").read_text())["assets"]
+    check(got["overview-2023"]["file:checksum"] == "new" and got["overview-2024"]["file:checksum"] == "local",
+          f"untouched years adopt the published overview asset, rebuilt years keep theirs: {got}")
 
     # an incremental rebuild sets aside overviews of the years it does not rebuild
     ov = tmp / "coll" / "overviews"

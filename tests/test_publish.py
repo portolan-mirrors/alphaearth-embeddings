@@ -177,12 +177,26 @@ ordered = phases([_u("catalog.json"), _u("c/2017/catalog.json"), _u("c/2017/z/b/
                   _u("c/collection.json"), _u("c/items.parquet"), _u("c/styles/s.json"),
                   _u("c/README.md")])
 names = {name: [u.key for u in batch] for name, batch in ordered}
-check([n for n, _ in ordered] == ["assets", "items", "catalogs"], "three phases in order")
-check(set(names["assets"]) == {"p/c/items.parquet", "p/c/styles/s.json", "p/c/README.md"},
-      "data, styles and docs go first")
-check(names["items"] == ["p/c/2017/z/b/i.json"], "items second")
-check(names["catalogs"][-1] == "p/catalog.json" and names["catalogs"][0] == "p/c/2017/catalog.json",
-      "catalogs last, deepest first, the root at the very end")
+check([n for n, _ in ordered] == ["data", "styles", "items", "catalogs at depth 3",
+                                  "catalogs at depth 2", "catalogs at depth 1"],
+      f"phases in order, one per catalog depth: {[n for n, _ in ordered]}")
+check(set(names["data"]) == {"p/c/items.parquet", "p/c/README.md"}, "data and docs go first")
+check(names["styles"] == ["p/c/styles/s.json"], "styles after the data they point at")
+check(names["items"] == ["p/c/2017/z/b/i.json"], "items before any catalog")
+check(names["catalogs at depth 3"] == ["p/c/2017/catalog.json"]
+      and names["catalogs at depth 1"] == ["p/catalog.json"],
+      "catalogs deepest first, the root alone at the very end")
+
+# a symlinked publish_dir is refused too
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    write(root / "work" / "private.txt", "secret")
+    (root / "catalog").symlink_to(root / "work")
+    try:
+        collect_uploads({"write_prefix": "s3://b/p", "publish_dir": "catalog"}, root)
+        check(False, "a symlinked publish_dir is refused")
+    except SystemExit as exc:
+        check("symlink" in str(exc), "a symlinked publish_dir is refused")
 
 # --- the sentinel guard ------------------------------------------------
 check(

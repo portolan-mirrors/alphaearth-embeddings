@@ -105,6 +105,12 @@ def signature(path: Path) -> dict[str, tuple[int, str]]:
     return {r["key"]: (r["size"], r["etag"]) for r in rows if YEAR_RE.match(r["key"])}
 
 
+def index_entry(path: Path) -> tuple | None:
+    """(size, ETag) of the publisher's index in a listing, or None."""
+    rows = pq.read_table(path, columns=["key", "size", "etag"]).to_pylist()
+    return next(((r["size"], r["etag"]) for r in rows if r["key"] == INDEX), None)
+
+
 def year_of(key: str) -> int | None:
     m = YEAR_RE.match(key)
     return int(m[1]) if m else None
@@ -158,8 +164,35 @@ def set_aside_overviews(keep: list[int]) -> None:
             print(f"set aside {path.name} (not rebuilt in this run) in {stale}")
 
 
+def fetch_published_collection() -> dict | None:
+    path = WORK / "sync" / "published-collection.json"
+    if not download(f"{PUBLIC_BASE}/{COLL.name}/collection.json", path):
+        return None
+    return json.loads(path.read_text())
+
+
+def adopt_published_overviews(keep: list[int]) -> None:
+    """Take the overview assets of the years not rebuilt now from the bucket.
+
+    Their files are set aside, so assemble.py keeps whatever collection.json
+    says about them; in a reused checkout that may be older than what CI has
+    published since. The published collection describes the files the bucket
+    really holds.
+    """
+    published = fetch_published_collection()
+    if published is None:
+        return
+    path = COLL / "collection.json"
+    coll = json.loads(path.read_text())
+    for key, asset in published.get("assets", {}).items():
+        if key.startswith("overview-") and int(key.split("-")[1]) not in keep:
+            coll["assets"][key] = asset
+    path.write_text(json.dumps(coll, indent=2, ensure_ascii=False) + "\n")
+
+
 def rebuild(years: list[int], thumbnail: int | None) -> None:
     set_aside_overviews(years)
+    adopt_published_overviews(years)
     if not CHECKSUMS.exists():
         fetch_checksums()
     run("checksums.py", str(LISTING), str(CHECKSUMS))
@@ -200,7 +233,8 @@ def main() -> int:
     LISTING.parent.mkdir(parents=True, exist_ok=True)
     run("listing.py", str(LISTING))
     new = signature(LISTING)
-    if fetch_previous():
+    have_previous = fetch_previous()
+    if have_previous:
         old = signature(PREVIOUS)
         report = diff(old, new)
         old_years = sorted(cog_years(old))
@@ -213,7 +247,11 @@ def main() -> int:
     moved = report["added"] + report["removed"] + report["changed"]
     print(f"\nlisting diff: {report['added']} added, {report['removed']} removed, "
           f"{report['changed']} changed; new years: {report['new_years'] or 'none'}")
-    index_moved = before is not None and before.get("files", {}).get(INDEX) != now["files"].get(INDEX)
+    if before is not None:
+        index_moved = before.get("files", {}).get(INDEX) != now["files"].get(INDEX)
+    else:
+        # no probe state: compare the index in the two listings instead
+        index_moved = have_previous and index_entry(PREVIOUS) != index_entry(LISTING)
     if not moved and index_moved and not args.force:
         # The publisher's index supplies the footprints and grid of every
         # item: rebuild the items, the coverage and the tree, no overview.

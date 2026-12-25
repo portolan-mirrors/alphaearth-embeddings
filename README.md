@@ -154,8 +154,8 @@ env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm \
 ```
 
 `publish.py` uploads `catalog/` 1:1 and never deletes. It uploads data and
-documents first, then item JSON, then catalogs and collections deepest
-first, and stops at the first failed phase, so a published catalog never
+documents first, then styles, then item JSON, then catalogs and collections
+one depth at a time, deepest first, and stops at the first failed phase, so a published catalog never
 links a file that failed to upload. Re-running it resumes: unchanged files
 are skipped by their ETag, multipart ones included.
 

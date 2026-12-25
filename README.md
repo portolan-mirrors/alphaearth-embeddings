@@ -169,7 +169,11 @@ publication: a checkout at the commit the last successful sync made, with
 the tree rebuilt from the published index (`tools/assemble.py
 --from-published`), and with the sync workflow disabled in the Actions tab
 until the deletion is done, so no publication runs between the comparison
-and the deletion. A fresh or older checkout is not a baseline: the year
+and the deletion. The latest publication must have finished: after the
+rebuild, `git diff --exit-code -- catalog/` must be clean, as CI requires.
+A diff (for example a new `items.parquet` checksum in `collection.json`)
+means a publication stopped part way and the bucket still serves older
+catalogs; finish it and pull its commit before deleting anything. A fresh or older checkout is not a baseline: the year
 folders are not in git. Then delete every object under the year folders
 that has no file at the same path under `catalog/` (obsolete subcatalogs,
 their documents and their items alike), and the overview of a year the

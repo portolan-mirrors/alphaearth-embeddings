@@ -12,10 +12,16 @@ It deletes only once the local tree is the published one: every catalog and
 collection JSON under catalog/aef-annual/, and the root, must be in the
 bucket with the same bytes (its ETag is the MD5 of a single-part upload),
 and every other local year-tree file must be there. The local tree must
-also be whole: every child and item link from the collection down resolves
-to a local file, so a half-written tree cannot pass. Then the published
-catalogs are the local ones, so a remote object the local tree lacks is
-linked from nowhere. Run it after tools/publish.py has finished.
+also be whole: every relative link from the collection down (children,
+items, READMEs, agent guides) resolves to a local file, so a half-written
+tree cannot pass. Then the published catalogs are the local ones, so a
+remote object the local tree lacks is linked from nowhere.
+
+An object is deleted only when it was last written more than --min-age-hours
+ago (default 7, over the sync workflow's 6-hour timeout), so the files of a
+publication still in progress elsewhere, whose catalogs have not been
+replaced yet, are never taken for stale. Run it after tools/publish.py has
+finished.
 
 Dry run by default:
 
@@ -28,6 +34,7 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -54,14 +61,15 @@ def unpublished(local: list[Upload], remote: dict[str, str]) -> list[str]:
 
 
 def broken_links(collection: Path) -> list[str]:
-    """Child and item links under COLLECTION that resolve to no local file."""
+    """Relative links under COLLECTION, children followed, that resolve to no local file."""
     missing, todo = [], [collection]
     while todo:
         node = todo.pop()
         for link in json.loads(node.read_text()).get("links", []):
-            if link.get("rel") not in ("child", "item"):
+            href = link.get("href", "")
+            if "://" in href or href.startswith("/"):
                 continue
-            target = (node.parent / link["href"]).resolve()
+            target = (node.parent / href.split("#")[0]).resolve()
             if not target.is_file():
                 missing.append(str(target))
             elif link["rel"] == "child":
@@ -69,20 +77,27 @@ def broken_links(collection: Path) -> list[str]:
     return missing
 
 
-def stale_keys(local: set[str], remote: set[str], prefix: str) -> list[str]:
-    """Remote year-tree keys with no local file. Keys are full object keys."""
+def stale_keys(local: set[str], remote, prefix: str,
+               written: dict[str, datetime] | None = None,
+               before: datetime | None = None) -> list[str]:
+    """Remote year-tree keys with no local file, written before BEFORE if given."""
     base = f"{prefix}/" if prefix else ""
     out = []
     for key in remote:
         rel = key[len(base):] if key.startswith(base) else None
-        if rel is not None and YEAR_KEY.match(rel) and key not in local:
-            out.append(key)
+        if rel is None or not YEAR_KEY.match(rel) or key in local:
+            continue
+        if before is not None and written is not None and written[key] >= before:
+            continue
+        out.append(key)
     return sorted(out)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--confirm", action="store_true", help="actually delete")
+    parser.add_argument("--min-age-hours", type=float, default=7.0,
+                        help="delete only objects last written longer ago than this (default 7)")
     parser.add_argument("--via-proxy", action="store_true",
                         help="use the data.source.coop gateway with source-coop CLI credentials")
     args = parser.parse_args()
@@ -107,8 +122,11 @@ def main() -> int:
 
     client = s3_client(aws_session(config), config)
     remote: dict[str, str] = {}
+    written: dict[str, datetime] = {}
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=base):
-        remote.update((o["Key"], o["ETag"]) for o in page.get("Contents", []))
+        for o in page.get("Contents", []):
+            remote[o["Key"]] = o["ETag"]
+            written[o["Key"]] = o["LastModified"]
     missing = unpublished(checked, remote)
     if missing:
         print(f"{len(missing)} local file(s) are not published as they are, for example:",
@@ -117,8 +135,11 @@ def main() -> int:
             print(f"  {key}", file=sys.stderr)
         print("run tools/publish.py --confirm first; nothing deleted", file=sys.stderr)
         return 1
-    stale = stale_keys(local, set(remote), prefix)
-    print(f"{len(remote)} remote objects under aef-annual/, {len(stale)} not in the local tree")
+    before = datetime.now(timezone.utc) - timedelta(hours=args.min_age_hours)
+    orphans = stale_keys(local, remote, prefix)
+    stale = stale_keys(local, remote, prefix, written, before)
+    print(f"{len(remote)} remote objects under {base or '/'}, {len(orphans)} year-tree objects "
+          f"not in the local tree, {len(stale)} of them written over {args.min_age_hours:g} h ago")
     if not args.confirm:
         for key in stale[:20]:
             print(f"  would delete  {key}")

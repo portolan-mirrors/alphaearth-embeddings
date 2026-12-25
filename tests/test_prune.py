@@ -7,6 +7,7 @@ never while the local tree is unpublished or not whole.
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import sys
@@ -18,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import prune  # noqa: E402
 
 P = "alphaearth-embeddings"
+NOW = datetime.now(timezone.utc)
+OLD = NOW - timedelta(days=1)
 failures: list[str] = []
 
 
@@ -54,15 +57,19 @@ def tree(root: Path) -> dict[str, Path]:
         "aef-annual/collection.json": write(cat / "aef-annual" / "collection.json", {"links": [
             {"rel": "child", "href": "./2024/catalog.json"}]}),
         "aef-annual/2024/catalog.json": write(cat / "aef-annual" / "2024" / "catalog.json", {"links": [
-            {"rel": "item", "href": "./a.json"}]}),
+            {"rel": "item", "href": "./a.json"}, {"rel": "describedby", "href": "./README.md"},
+            {"rel": "root", "href": "../../catalog.json"},
+            {"rel": "license", "href": "https://creativecommons.org/licenses/by/4.0/"}]}),
+        "aef-annual/2024/README.md": write(cat / "aef-annual" / "2024" / "README.md", "# 2024"),
         "aef-annual/2024/a.json": write(cat / "aef-annual" / "2024" / "a.json", {"links": []}),
     }
     return files
 
 
 class FakeClient:
-    def __init__(self, objects: dict[str, str], page: int = 2, errors=()):
+    def __init__(self, objects: dict[str, str], page: int = 2, errors=(), recent=()):
         self.objects, self.page, self.errors = objects, page, set(errors)
+        self.recent = set(recent)
         self.deleted: list[str] = []
         self.calls = 0
 
@@ -74,7 +81,8 @@ class FakeClient:
             def paginate(self, Bucket, Prefix):
                 keys = sorted(k for k in client.objects if k.startswith(Prefix))
                 for i in range(0, len(keys), client.page):
-                    yield {"Contents": [{"Key": k, "ETag": f'"{client.objects[k]}"'}
+                    yield {"Contents": [{"Key": k, "ETag": f'"{client.objects[k]}"',
+                                         "LastModified": NOW if k in client.recent else OLD}
                                         for k in keys[i:i + client.page]]}
         return Pager()
 
@@ -117,6 +125,10 @@ with tempfile.TemporaryDirectory() as d:
           f"a confirmed run deletes exactly the stale keys: {client.deleted}")
     check(client.calls == 3, f"deletions are batched across pages: {client.calls} calls")
 
+    client = FakeClient(dict(objects), recent=[STALE[0]])
+    check(run(root, client, ["--confirm"]) == 0 and sorted(client.deleted) == sorted(STALE[1:]),
+          f"a stale object written in the last hours is kept: {client.deleted}")
+
     client = FakeClient(dict(objects), errors=[STALE[1]])
     check(run(root, client, ["--confirm"]) == 1, "a failed deletion is a nonzero result")
 
@@ -130,6 +142,13 @@ with tempfile.TemporaryDirectory() as d:
     client = FakeClient({k: v for k, v in objects.items() if not k.endswith("/2024/a.json")})
     check(run(root, client, ["--confirm"]) == 1 and client.calls == 0,
           "an unpublished local item stops the prune")
+
+    # a missing README linked by a catalog: nothing is deleted
+    files["aef-annual/2024/README.md"].unlink()
+    client = FakeClient(dict(objects))
+    check(run(root, client, ["--confirm"]) == 1 and client.calls == 0,
+          "a catalog's missing README stops the prune")
+    write(files["aef-annual/2024/README.md"], "# 2024")
 
     # a half-written tree (a linked year missing locally): nothing is deleted
     files["aef-annual/2024/a.json"].unlink()

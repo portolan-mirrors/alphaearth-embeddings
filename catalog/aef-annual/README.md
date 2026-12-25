@@ -49,7 +49,6 @@ coarser spatial resolutions".
 - Google: "While some large scale swath and data availability artifacts
   remain, these typically represent minor vector offsets and generally do not
   significantly affect downstream processing or results."
-
 - Coverage of Antarctica differs between years: fewer COGs lie wholly south
   of 60° S before 2023 than from 2023 on, and the overviews before 2023 show
   less of the continent. Count them per year:
@@ -124,11 +123,13 @@ the 2017 and 2025 COGs are dated March 2026 and the other years November 2025
 
 ## Layout
 
-`<year>/<UTM zone>/<block>/<item>.json`. A zone holds up to about 730 COGs a
-year. They sit on a regular 81,920 m grid anchored at the zone's central
-meridian and the equator, so each zone is split into blocks of 4 x 4 grid
-cells (327.68 km), named after the block's centre in whole degrees (for
-example `n45w124`). A block holds at most 16 items. Use `items.parquet` rather
+`<year>/<UTM zone>/<block>/<item>.json`. The COGs of a zone sit on a regular
+81,920 m grid anchored at the zone's central meridian and the equator, so
+each zone is split into blocks of 4 x 4 grid cells (327.68 km). A block is
+named by its place in that grid: `e01n14` is the first block column east of
+the central meridian and the 14th block row north of the equator, `w02s03`
+the second column west and the third row south. Each zone's README lists its
+blocks with their extent in degrees. A block holds at most 16 items. Use `items.parquet` rather
 than walking the tree.
 
 An item id is `<year>-<zone>-<Earth Engine image>-<row offset>-<column offset>`,
@@ -150,7 +151,15 @@ analysis-ready values in [-1, 1]: "divide by 127.5, square, multiply by the
 sign of the original value". In NumPy:
 
 ```python
+import numpy as np
+
+values = np.array([-127, -64, 0, 64, 127], dtype=np.int8).astype(np.float64)
 de_quantized_values = ((values / 127.5) ** 2) * np.sign(values)
+print(de_quantized_values.round(4).tolist())
+```
+
+```text
+[-0.9922, -0.252, 0.0, 0.252, 0.9922]
 ```
 
 The value -128 is the COG nodata value and "corresponds to a masked pixel. If
@@ -187,8 +196,8 @@ as the GCS README shows.
 - **Footprints are pixel-array bounds**, not valid-data outlines. Ocean pixels
   are masked (-128), and neighbouring zones overlap.
 - The checksums are not SHA-256. The COGs total hundreds of terabytes (see
-  the table above), so this catalog does not read them. A single-part object's `file:checksum` is its MD5 from
-  the ETag (multihash code `d5`); a multipart object's is the full-object
+  the table above), so this catalog does not read them. A single-part
+  object's `file:checksum` is its MD5 from the ETag (multihash code `d5`); a multipart object's is the full-object
   CRC64NVME that S3 stores for it (multihash code `0x0165`, `crc64-nvme`), the
   value `aws s3api head-object --checksum-mode ENABLED` returns in base64.
 
@@ -217,7 +226,7 @@ WHERE year = 2024
   AND ST_Intersects(geometry, ST_Point(-123.26, 44.56));
 ```
 
-Run on 2026-12-25, it returned one row:
+It returns one row:
 
 | id | aef:utm_zone | cog |
 |---|---|---|

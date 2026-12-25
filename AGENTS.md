@@ -13,6 +13,7 @@ and the publishing steps. This file lists the rules for changing the repository.
 | `catalog/aef-annual/README.md` | yes | yes | hand-written, except the table between the `assemble:years` markers |
 | `catalog/aef-annual/styles/*.json` | yes | yes | hand-written; `tools/assemble.py` owns the overview URL and the name |
 | `catalog/aef-annual/thumbnail.png` | yes | yes | `tools/make_thumbnail.py` |
+| `catalog/_assets/icon.png` | yes | yes | `tools/make_icon.py` |
 | `catalog/aef-annual/<year>/...` | no (ignored) | yes | `tools/assemble.py` |
 | `catalog/aef-annual/items.parquet` | no | yes | `tools/assemble.py` |
 | `catalog/aef-annual/overviews/*.tif` | no | yes | `tools/make_overview.py` |
@@ -25,7 +26,8 @@ Never commit item JSON, Parquet or COG files. Edit the tools, not their output.
 
 - **The publish boundary.** `catalog/` is the published catalog, and nothing
   outside it is published. `tools/publish_state.py` writes only the three sync
-  state files under `sync/`.
+  state files under `sync/`. `tools/prune.py` deletes only objects under the
+  year folders that the local tree no longer has.
 - **Imagery stays upstream.** Do not copy the COGs. The overviews are derived
   from their internal overviews, and the checksums come from S3 metadata.
 - **Every claim in a `catalog/**/AGENTS.md` or README is quoted from a source

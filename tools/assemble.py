@@ -21,13 +21,15 @@ and, in the tracked files, the fields this script owns:
   README.md         the block between the assemble:years markers
   styles/*.json     the overview URL and the year in each style
 
-A UTM zone holds up to about 730 COGs in a year, far over the 20 children a
-subcatalog may list (PTL-CAT-001). The COGs sit on a regular 81,920 m grid
+A UTM zone holds up to several hundred COGs in a year, far over the 20
+children a subcatalog may list (PTL-CAT-001). The COGs sit on a regular 81,920 m grid
 anchored at the zone's central meridian and the equator (the false northing
 in the south), so a block is 4 x 4 grid cells, 327.68 km on a side, and holds
-at most 16 items. A block is named after its centre, rounded to whole
-degrees (for example n45w124); the build fails if two blocks in one zone round
-to the same name.
+at most 16 items. A block is named by its place in that grid, counted from
+the central meridian and the equator: e01n14 is the first block column east
+of the meridian and the 14th block row north of the equator, w02s03 the second
+column west and the third row south. A name in degrees would mislead near
+the poles, where a block's centre can fall outside its zone.
 
 The item JSON is written from the Parquet rows read back, so the mirror and the
 items cannot drift (PORTO-FMT-042). The year directories are generated and
@@ -124,7 +126,9 @@ def block_name(zone: str, code: str, block: tuple[int, int]) -> tuple[str, float
     x = 500_000 + (block[0] + 0.5) * BLOCK
     y = false_northing + (block[1] + 0.5) * BLOCK
     lon, lat = to_lonlat(code).transform(x, y)
-    name = f"{'n' if lat >= 0 else 's'}{abs(round(lat)):02d}{'e' if lon >= 0 else 'w'}{abs(round(lon)):03d}"
+    col, row = block
+    name = (f"{'e' if col >= 0 else 'w'}{col + 1 if col >= 0 else -col:02d}"
+            f"{'n' if row >= 0 else 's'}{row + 1 if row >= 0 else -row:02d}")
     return name, lat, lon
 
 

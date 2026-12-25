@@ -13,10 +13,8 @@ agent guide for the fields, quirks and recipes.
 - The pixels are in Taylor Geospatial's copy on Source Cooperative, not here.
   Asset hrefs point at `https://data.source.coop/tge-labs/aef/v1/annual/`.
   Reads need no credentials.
-- Values are quantized int8: de-quantize with `((v / 127.5) ** 2) * np.sign(v)`
-  and treat -128 as nodata. Use the 64 bands together, as one vector.
-- The COGs are bottom-up (positive y pixel size). Point reads through GDAL are
-  correct; warp through the `vrt` asset.
+- The values are quantized and the COGs are bottom-up: read the collection
+  guide's rules before any math or warping.
 
 Count the items per year:
 

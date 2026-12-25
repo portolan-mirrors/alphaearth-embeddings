@@ -37,7 +37,7 @@ Item fields beyond core STAC:
   or de-quantize, sum and renormalize.
 - **Point reads work on the COG**, because GDAL follows its bottom-up
   geotransform. For warping or mosaicking, open the `vrt` asset instead, with
-  `AWS_NO_SIGN_REQUEST=YES` and `AWS_REGION=us-west-2` set.
+  `AWS_NO_SIGN_REQUEST=YES` set (band 1 there reads -40, as on the COG).
 - **Items overlap** at zone edges, and footprints are pixel-array bounds, so a
   point can match two items in a year, one per zone. Either is valid where it
   has data; a -128 result means that file is masked there.
@@ -82,5 +82,6 @@ GROUP BY year ORDER BY year;
 ## Footprints without the full items
 
 `coverage.parquet` (GeoParquet, beside this file) holds id, year, utm_zone,
-href and a simplified footprint per item; `coverage.pmtiles` holds the same as
+href, footprint (`index` or `pixel-array`), has_vrt and a simplified
+footprint per item; `coverage.pmtiles` holds the same as
 vector tiles in layer `footprints`.

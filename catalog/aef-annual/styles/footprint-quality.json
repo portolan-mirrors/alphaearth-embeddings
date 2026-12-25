@@ -1,0 +1,149 @@
+{
+  "version": 8,
+  "name": "Satellite embedding footprint quality 2025",
+  "metadata": {
+    "aef:year": "latest",
+    "aef:name": "Satellite embedding footprint quality {year}",
+    "description": "The COGs of the newest year by what their item says about them: footprint from the publisher's index (grey), footprint rebuilt from the pixel array because the index had a line (orange; see the collection README), and COG without the host's north-up VRT (red, drawn on top). Click a footprint for its item id."
+  },
+  "sources": {
+    "basemap": {
+      "type": "raster",
+      "tileSize": 256,
+      "attribution": "Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+      "tiles": [
+        "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+      ]
+    },
+    "coverage": {
+      "type": "vector",
+      "url": "pmtiles://https://data.source.coop/portolan-mirrors/alphaearth-embeddings/aef-annual/coverage.pmtiles",
+      "attribution": "The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind. (CC BY 4.0)"
+    }
+  },
+  "layers": [
+    {
+      "id": "basemap",
+      "type": "raster",
+      "source": "basemap"
+    },
+    {
+      "id": "footprints-quality",
+      "type": "fill",
+      "source": "coverage",
+      "source-layer": "footprints",
+      "filter": [
+        "==",
+        [
+          "get",
+          "year"
+        ],
+        2025
+      ],
+      "paint": {
+        "fill-color": [
+          "case",
+          [
+            "!",
+            [
+              "get",
+              "has_vrt"
+            ]
+          ],
+          "#c53030",
+          [
+            "match",
+            [
+              "get",
+              "footprint"
+            ],
+            "pixel-array",
+            "#dd6b20",
+            "index",
+            "#a0aec0",
+            "#a0aec0"
+          ]
+        ],
+        "fill-opacity": [
+          "case",
+          [
+            "!",
+            [
+              "get",
+              "has_vrt"
+            ]
+          ],
+          0.9,
+          [
+            "==",
+            [
+              "get",
+              "footprint"
+            ],
+            "pixel-array"
+          ],
+          0.8,
+          0.25
+        ]
+      }
+    },
+    {
+      "id": "footprints-line",
+      "type": "line",
+      "source": "coverage",
+      "source-layer": "footprints",
+      "filter": [
+        "==",
+        [
+          "get",
+          "year"
+        ],
+        2025
+      ],
+      "paint": {
+        "line-color": [
+          "case",
+          [
+            "!",
+            [
+              "get",
+              "has_vrt"
+            ]
+          ],
+          "#742a2a",
+          [
+            "==",
+            [
+              "get",
+              "footprint"
+            ],
+            "pixel-array"
+          ],
+          "#9c4221",
+          "#4a5568"
+        ],
+        "line-width": [
+          "case",
+          [
+            "!",
+            [
+              "get",
+              "has_vrt"
+            ]
+          ],
+          2,
+          [
+            "==",
+            [
+              "get",
+              "footprint"
+            ],
+            "pixel-array"
+          ],
+          1.2,
+          0.4
+        ]
+      }
+    }
+  ]
+}

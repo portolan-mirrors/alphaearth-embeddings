@@ -3,7 +3,8 @@
   "name": "Satellite embedding coverage 2025",
   "metadata": {
     "aef:year": "latest",
-    "description": "The footprint of every COG of the newest year, from coverage.pmtiles, filled by UTM hemisphere (blue north, orange south) so the zone grid shows. Click a footprint for its item id and COG href."
+    "description": "The footprint of every COG of the newest year, from coverage.pmtiles, filled by UTM hemisphere (blue north, orange south) so the zone grid shows. Click a footprint for its item id and COG href.",
+    "aef:name": "Satellite embedding coverage {year}"
   },
   "sources": {
     "basemap": {

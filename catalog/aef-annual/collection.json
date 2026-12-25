@@ -1206,8 +1206,8 @@
         "style",
         "default"
       ],
-      "file:size": 1366,
-      "file:checksum": "12205a319bb20fe7500395a16c450c33b1bb45b2f74bd750b0f423d012545f02506d"
+      "file:size": 1434,
+      "file:checksum": "122023de718175e1debf682b2ea1538707f2ec0caa235db34000d13ec58f1125357a"
     },
     "style-coverage": {
       "href": "./styles/coverage.json",
@@ -1217,8 +1217,19 @@
       "roles": [
         "style"
       ],
-      "file:size": 1993,
-      "file:checksum": "12207f7b560b1f91f608398ca34a0315876ec34b375f8fb4d3a2eb9934a7d4b0b1ef"
+      "file:size": 2048,
+      "file:checksum": "1220298e87de359f38dc8fe82352a5febc26afe237d6a34760f19cf174f2ad218752"
+    },
+    "style-footprint-quality": {
+      "href": "./styles/footprint-quality.json",
+      "type": "application/vnd.mapbox.style+json",
+      "title": "Footprint quality flags, latest year",
+      "description": "MapLibre style over coverage.pmtiles: the newest year's COGs whose footprint was rebuilt from the pixel array (orange) and those without a VRT (red), over the rest (grey).",
+      "roles": [
+        "style"
+      ],
+      "file:size": 3277,
+      "file:checksum": "12208c8e25ede26c026938db7b0c3282ffb184df6faf713f355ad282310414b0801b"
     },
     "coverage": {
       "href": "./coverage.pmtiles",
@@ -1228,8 +1239,8 @@
       "roles": [
         "visual"
       ],
-      "file:size": 82844092,
-      "file:checksum": "12207f3c27b95b2db0a227937505541c549f191d41026eaa278f356bb94aea1d46bf"
+      "file:size": 84225654,
+      "file:checksum": "1220dc5fb4587912537f1e1dd54ca630db935e2eaefa8f66ce18caffb52833cb5f2c"
     },
     "coverage-data": {
       "href": "./coverage.parquet",
@@ -1239,8 +1250,8 @@
       "roles": [
         "data"
       ],
-      "file:size": 15895599,
-      "file:checksum": "1220164298ad8b3eaddb0ca50a01829f834583780371ba984b38a9f6cb65e49b2f75"
+      "file:size": 15906030,
+      "file:checksum": "122082c04b556287716af01d044377de2ed803546d5aa549c1a9eb4dd100fcccd1a9"
     },
     "thumbnail": {
       "href": "./thumbnail.png",

@@ -469,11 +469,12 @@ def update_styles(latest: int) -> None:
         if "overview" in style["sources"]:
             style["sources"]["overview"]["url"] = (
                 f"cog://{PUBLIC_BASE}/{COLLECTION_ID}/overviews/aef-{latest}-overview.tif")
-            style["name"] = f"Satellite embedding {latest}, {', '.join(RGB_BANDS)} as RGB"
         for layer in style.get("layers", []):
             if layer.get("source") == "coverage" and "filter" in layer:
                 layer["filter"] = ["==", ["get", "year"], latest]
-                style["name"] = f"Satellite embedding coverage {latest}"
+        # each style names itself; "{year}" in aef:name is the newest year
+        if "aef:name" in meta:
+            style["name"] = meta["aef:name"].format(year=latest)
         dump(path, style)
 
 

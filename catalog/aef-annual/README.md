@@ -207,8 +207,9 @@ as the GCS README shows.
 |---|---|
 | `items` | `items.parquet`, the stac-geoparquet copy of every item |
 | `overview-<year>` | A global RGB overview COG per year, zoom 7 (about 1.2 km), from the COGs' 1/64 overviews. A03, A02 and A04 as red, green and blue, stretched from -0.25 to 0.25: the band choice and stretch of the Earth Engine catalog's own visualization. Three of 64 axes, for maps of the whole world |
-| `coverage`, `coverage-data` | The footprint of every item, as PMTiles (layer `footprints`) and GeoParquet |
+| `coverage`, `coverage-data` | The footprint of every item, as PMTiles (layer `footprints`) and GeoParquet, with `id`, `year`, `utm_zone`, `href`, `footprint` (`index` or `pixel-array`) and `has_vrt` |
 | `style`, `style-coverage` | MapLibre styles over the newest overview and the newest year's footprints |
+| `style-footprint-quality` | The newest year's footprints, flagging those rebuilt from the pixel array (orange) and the COGs without a VRT (red) |
 | `thumbnail` | The newest overview over Esri World Light Gray |
 
 ## Query: find the embedding at a point

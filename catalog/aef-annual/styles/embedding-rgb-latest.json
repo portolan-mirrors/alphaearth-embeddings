@@ -3,7 +3,8 @@
   "name": "Satellite embedding 2025, A03, A02, A04 as RGB",
   "metadata": {
     "aef:year": "latest",
-    "description": "The newest year's global overview COG: embedding axes A03, A02 and A04 as red, green and blue, de-quantized and stretched from -0.25 to 0.25, the band choice and stretch of the Earth Engine catalog's visualization. Three of 64 axes, so colors show similarity, not a class. Areas without data are transparent. Needs maplibre-cog-protocol for cog:// sources."
+    "description": "The newest year's global overview COG: embedding axes A03, A02 and A04 as red, green and blue, de-quantized and stretched from -0.25 to 0.25, the band choice and stretch of the Earth Engine catalog's visualization. Three of 64 axes, so colors show similarity, not a class. Areas without data are transparent. Needs maplibre-cog-protocol for cog:// sources.",
+    "aef:name": "Satellite embedding {year}, A03, A02, A04 as RGB"
   },
   "sources": {
     "basemap": {

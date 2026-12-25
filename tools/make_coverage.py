@@ -3,8 +3,9 @@
 Reads work/items.ndjson (tools/build_items.py) and writes, under
 catalog/aef-annual/:
 
-  coverage.parquet  GeoParquet, one row per item: id, year, utm_zone, href and
-                    the footprint simplified to 0.0005 degrees (about 50 m),
+  coverage.parquet  GeoParquet, one row per item: id, year, utm_zone, href,
+                    footprint ("index", or "pixel-array" where the publisher's
+                    footprint was a line), has_vrt and the footprint simplified to 0.0005 degrees (about 50 m),
                     sorted by year and id, with a bbox covering column
   coverage.pmtiles  vector tiles of the same rows, layer `footprints`, zoom 0
                     to 8, made with tippecanoe
@@ -41,7 +42,8 @@ def rows():
             p = item["properties"]
             geom = shapely.geometry.shape(item["geometry"]).simplify(TOLERANCE, preserve_topology=True)
             yield {"id": item["id"], "year": p["year"], "utm_zone": p["aef:utm_zone"],
-                   "href": item["assets"]["data"]["href"], "geometry": geom}
+                   "href": item["assets"]["data"]["href"], "footprint": p["aef:footprint"],
+                   "has_vrt": "vrt" in item["assets"], "geometry": geom}
 
 
 def geo_metadata(bbox: list[float]) -> bytes:
@@ -64,6 +66,8 @@ def main() -> int:
         "year": pa.array([r["year"] for r in data], pa.int16()),
         "utm_zone": [r["utm_zone"] for r in data],
         "href": [r["href"] for r in data],
+        "footprint": [r["footprint"] for r in data],
+        "has_vrt": pa.array([r["has_vrt"] for r in data], pa.bool_()),
         "bbox": pa.StructArray.from_arrays(
             [pa.array(bounds[:, i], pa.float64()) for i in range(4)],
             ["xmin", "ymin", "xmax", "ymax"]),
@@ -83,7 +87,8 @@ def main() -> int:
         with seq.open("w") as fh:
             for r in data:
                 fh.write(json.dumps({"type": "Feature", "properties": {
-                    "id": r["id"], "year": r["year"], "utm_zone": r["utm_zone"], "href": r["href"]},
+                    "id": r["id"], "year": r["year"], "utm_zone": r["utm_zone"], "href": r["href"],
+                    "footprint": r["footprint"], "has_vrt": r["has_vrt"]},
                     "geometry": shapely.geometry.mapping(r["geometry"])}) + "\n")
         pm = Path(tmpdir) / "coverage.pmtiles"
         subprocess.run(["tippecanoe", "-q", "-o", str(pm), "-l", "footprints", "-Z", "0", "-z", "8",

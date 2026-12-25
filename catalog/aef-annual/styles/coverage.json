@@ -1,0 +1,83 @@
+{
+  "version": 8,
+  "name": "Satellite embedding coverage 2025",
+  "metadata": {
+    "aef:year": "latest",
+    "description": "The footprint of every COG of the newest year, from coverage.pmtiles, filled by UTM hemisphere (blue north, orange south) so the zone grid shows. Click a footprint for its item id and COG href."
+  },
+  "sources": {
+    "basemap": {
+      "type": "raster",
+      "tileSize": 256,
+      "attribution": "Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+      "tiles": [
+        "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+      ]
+    },
+    "coverage": {
+      "type": "vector",
+      "url": "pmtiles://https://data.source.coop/portolan-mirrors/alphaearth-embeddings/aef-annual/coverage.pmtiles",
+      "attribution": "The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind. (CC BY 4.0)"
+    }
+  },
+  "layers": [
+    {
+      "id": "basemap",
+      "type": "raster",
+      "source": "basemap"
+    },
+    {
+      "id": "footprints-fill",
+      "type": "fill",
+      "source": "coverage",
+      "source-layer": "footprints",
+      "filter": [
+        "==",
+        [
+          "get",
+          "year"
+        ],
+        2025
+      ],
+      "paint": {
+        "fill-color": [
+          "case",
+          [
+            "==",
+            [
+              "slice",
+              [
+                "get",
+                "utm_zone"
+              ],
+              -1
+            ],
+            "N"
+          ],
+          "#2b6cb0",
+          "#dd6b20"
+        ],
+        "fill-opacity": 0.35
+      }
+    },
+    {
+      "id": "footprints-line",
+      "type": "line",
+      "source": "coverage",
+      "source-layer": "footprints",
+      "filter": [
+        "==",
+        [
+          "get",
+          "year"
+        ],
+        2025
+      ],
+      "paint": {
+        "line-color": "#1a365d",
+        "line-width": 0.5,
+        "line-opacity": 0.6
+      }
+    }
+  ]
+}

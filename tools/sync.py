@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Find new years or files upstream and rebuild the catalog when there are any.
+
+Two levels of change detection, both anonymous and cheap:
+
+1. **Probe** (one ListObjectsV2 request). List the top of
+   s3://us-west-2.opendata.source.coop/tge-labs/aef/v1/annual/ with a
+   delimiter: the year folders, and the ETag and size of the files beside them
+   (aef_index.parquet, manifest.txt and the other index forms). Google
+   regenerates the index and the manifest when it adds files, and a new year is
+   a new folder. The probe is compared with the state of the last sync,
+   <public_base>/sync/upstream.json. No difference: print "unchanged", write
+   changed=false to $GITHUB_OUTPUT and stop.
+2. **Full diff** (about 605,000 objects in 9 parallel walks, about a minute).
+   Run when the probe moved, with --full, or on the scheduled monthly run that
+   catches a file replaced in place without a new index. The listing is
+   compared on (key, size, ETag) with the one the published catalog was built
+   from, <public_base>/sync/listing.parquet. No COG or VRT moved: the probe
+   state is refreshed and nothing is rebuilt.
+
+When files moved, it fetches CRC64NVME checksums for the new and replaced
+multipart objects only (tools/checksums.py, reusing sync/checksums.parquet),
+downloads the publisher's index, rebuilds the items, the overview of every
+year that changed, the coverage map, the thumbnail when the newest year
+changed, and the tree (tools/assemble.py). It writes work/sync/diff.json and
+changed=true, years=<changed years>.
+
+Publishing is a separate step (tools/publish.py, then tools/publish_state.py),
+so a failed build never reaches the bucket.
+
+Run: .venv/bin/python tools/sync.py [--full] [--force]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pyarrow.parquet as pq
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import CHECKSUMS, COLL, LISTING, PUBLIC_BASE, ROOT, WORK  # noqa: E402
+
+STATE = f"{PUBLIC_BASE}/sync"
+PREVIOUS = WORK / "sync" / "previous-listing.parquet"
+PROBE = WORK / "sync" / "upstream.json"
+DIFF = WORK / "sync" / "diff.json"
+TOOLS = Path(__file__).resolve().parent
+YEAR_RE = re.compile(r"^(\d{4})/.+\.(tiff|vrt)$")
+
+
+def run(script: str, *args: str) -> None:
+    print(f"\n--- {script} {' '.join(args)}", flush=True)
+    subprocess.run([sys.executable, str(TOOLS / script), *args], check=True, cwd=ROOT)
+
+
+def download(url: str, dest: Path) -> bool:
+    """Fetch URL to DEST. False when it does not exist yet."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with urllib.request.urlopen(url, timeout=600) as resp:
+            dest.write_bytes(resp.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+    return True
+
+
+def probe() -> dict:
+    """The year folders and the top-level files' (size, ETag)."""
+    import listing
+    folders, files = listing.top_level(listing.client())
+    return {"folders": folders,
+            "files": {r["key"]: [r["size"], r["etag"]] for r in sorted(files, key=lambda r: r["key"])}}
+
+
+def previous_probe() -> dict | None:
+    path = WORK / "sync" / "previous-upstream.json"
+    if not download(f"{STATE}/upstream.json", path):
+        return None
+    return json.loads(path.read_text())
+
+
+def fetch_previous() -> bool:
+    return download(f"{STATE}/listing.parquet", PREVIOUS)
+
+
+def fetch_checksums() -> bool:
+    return download(f"{STATE}/checksums.parquet", CHECKSUMS)
+
+
+def signature(path: Path) -> dict[str, tuple[int, str]]:
+    rows = pq.read_table(path, columns=["key", "size", "etag"]).to_pylist()
+    return {r["key"]: (r["size"], r["etag"]) for r in rows if YEAR_RE.match(r["key"])}
+
+
+def year_of(key: str) -> int | None:
+    m = YEAR_RE.match(key)
+    return int(m[1]) if m else None
+
+
+def diff(old: dict, new: dict) -> dict:
+    added = sorted(new.keys() - old.keys())
+    removed = sorted(old.keys() - new.keys())
+    changed = sorted(k for k in new.keys() & old.keys() if new[k] != old[k])
+    old_years = {year_of(k) for k in old} - {None}
+    new_years = {year_of(k) for k in new} - {None}
+    touched = {year_of(k) for k in added + removed + changed} - {None}
+    return {
+        "added": len(added), "removed": len(removed), "changed": len(changed),
+        "new_years": sorted(new_years - old_years),
+        "removed_years": sorted(old_years - new_years),
+        "years": sorted(touched & new_years),
+        "sample_added": added[:50], "sample_removed": removed[:50],
+        "sample_changed": changed[:50],
+    }
+
+
+def output(**values: str) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a") as fh:
+            for k, v in values.items():
+                fh.write(f"{k}={v}\n")
+
+
+def rebuild(years: list[int], thumbnail: int | None) -> None:
+    if not CHECKSUMS.exists():
+        fetch_checksums()
+    run("checksums.py", str(LISTING), str(CHECKSUMS))
+    run("fetch_index.py")
+    run("build_items.py")
+    for year in years:
+        run("make_overview.py", str(year), str(COLL / "overviews" / f"aef-{year}-overview.tif"))
+    run("make_coverage.py")
+    # before assemble.py, which records the thumbnail's size and checksum
+    if thumbnail is not None:
+        run("make_thumbnail.py", str(thumbnail))
+    run("assemble.py")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--full", action="store_true",
+                        help="list every year even when the probe is unchanged")
+    parser.add_argument("--force", action="store_true",
+                        help="rebuild even when the listing is unchanged")
+    args = parser.parse_args()
+
+    PROBE.parent.mkdir(parents=True, exist_ok=True)
+    now = probe()
+    PROBE.write_text(json.dumps(now, indent=1, sort_keys=True) + "\n")
+    before = previous_probe()
+    print(f"probe: {len(now['folders'])} folders {now['folders']}, {len(now['files'])} files")
+    if before == now and not (args.full or args.force):
+        print("unchanged: the year folders and the index files did not move")
+        output(changed="false", state="false")
+        return 0
+    if before is None:
+        print("no probe state in the bucket yet")
+    elif before != now:
+        print(f"probe moved: folders {before.get('folders')} -> {now['folders']}, "
+              f"index files {before.get('files')} -> {now['files']}")
+
+    LISTING.parent.mkdir(parents=True, exist_ok=True)
+    run("listing.py", str(LISTING))
+    new = signature(LISTING)
+    if fetch_previous():
+        old = signature(PREVIOUS)
+        report = diff(old, new)
+        old_years = sorted({year_of(k) for k in old} - {None})
+    else:
+        report = diff({}, new)
+        report["note"] = "no listing state in the bucket yet"
+        old_years = []
+    DIFF.parent.mkdir(parents=True, exist_ok=True)
+    DIFF.write_text(json.dumps(report, indent=1))
+    moved = report["added"] + report["removed"] + report["changed"]
+    print(f"\nlisting diff: {report['added']} added, {report['removed']} removed, "
+          f"{report['changed']} changed; new years: {report['new_years'] or 'none'}")
+    if not moved and not args.force:
+        # Only the probe state moved (an index regenerated with the same
+        # files): record it so the next probe is quiet, rebuild nothing.
+        print("no COG or VRT moved: nothing to rebuild")
+        output(changed="false", state="true")
+        return 0
+
+    years = report["years"]
+    new_years = sorted({year_of(k) for k in new} - {None})
+    newest_moved = bool(new_years) and (not old_years or old_years[-1] != new_years[-1])
+    thumbnail = new_years[-1] if new_years and (new_years[-1] in years or newest_moved) else None
+    rebuild(years, thumbnail)
+    output(changed="true", state="true", years=",".join(str(y) for y in years))
+    print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

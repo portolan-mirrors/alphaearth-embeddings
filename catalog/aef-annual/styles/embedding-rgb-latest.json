@@ -1,0 +1,37 @@
+{
+  "version": 8,
+  "name": "Satellite embedding 2025, A03, A02, A04 as RGB",
+  "metadata": {
+    "aef:year": "latest",
+    "description": "The newest year's global overview COG: embedding axes A03, A02 and A04 as red, green and blue, de-quantized and stretched from -0.25 to 0.25, the band choice and stretch of the Earth Engine catalog's visualization. Three of 64 axes, so colors show similarity, not a class. Areas without data are transparent. Needs maplibre-cog-protocol for cog:// sources."
+  },
+  "sources": {
+    "basemap": {
+      "type": "raster",
+      "tileSize": 256,
+      "attribution": "Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+      "tiles": [
+        "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+      ]
+    },
+    "overview": {
+      "type": "raster",
+      "url": "cog://https://data.source.coop/portolan-mirrors/alphaearth-embeddings/aef-annual/overviews/aef-2025-overview.tif",
+      "tileSize": 256,
+      "maxzoom": 7,
+      "attribution": "The AlphaEarth Foundations Satellite Embedding dataset is produced by Google and Google DeepMind. (CC BY 4.0)"
+    }
+  },
+  "layers": [
+    {
+      "id": "basemap",
+      "type": "raster",
+      "source": "basemap"
+    },
+    {
+      "id": "embedding-rgb",
+      "type": "raster",
+      "source": "overview"
+    }
+  ]
+}

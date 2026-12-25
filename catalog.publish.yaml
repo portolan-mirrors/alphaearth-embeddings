@@ -1,0 +1,37 @@
+# What publishes, and where.
+#
+# Everything under publish_dir is synced 1:1 to write_prefix. Data files are
+# never placed under publish_dir, so they cannot be published by accident.
+#
+# Source Cooperative serves these objects. data.source.coop returns raw bytes.
+# source.coop renders the human-facing page.
+
+# The S3 URI uploads are written to: the real bucket behind Source
+# Cooperative. CI writes it through the org-wide IAM role
+# (configure-aws-credentials, OIDC). A maintainer without the role publishes
+# with source-coop CLI credentials and `tools/publish.py --via-proxy`, which
+# addresses the same objects through the data.source.coop gateway as
+# s3://portolan-mirrors/alphaearth-embeddings.
+write_prefix: s3://us-west-2.opendata.source.coop/portolan-mirrors/alphaearth-embeddings
+
+# The public base URL that serves write_prefix. Every href in the catalog is
+# built from this, so it goes in the STAC JSON and write_prefix does not.
+public_base: https://data.source.coop/portolan-mirrors/alphaearth-embeddings
+
+region: us-west-2
+
+# No profile: CI gets the assumed role from the environment, and
+# --via-proxy uses the source-coop CLI credentials from the environment.
+# No endpoint_url: write_prefix names the bucket in AWS S3 directly.
+
+# The directory that IS the published catalog, synced 1:1 to write_prefix.
+# Nothing outside it is ever uploaded.
+publish_dir: catalog
+
+# The staging directory that holds data files, read by tools/upload_data.py.
+# Optional. Leave it commented out if you stage no data. tools/publish.py
+# never reads this key, so setting it does not widen the publish boundary.
+# Data files are too large for git, so keep this directory out of the
+# repository or ignored by it. Only the suffixes in PUBLISHABLE_SUFFIXES
+# upload. See the allow-list in tools/upload_data.py.
+# data_dir: ../catalog-staging

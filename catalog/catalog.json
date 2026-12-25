@@ -1,0 +1,66 @@
+{
+  "type": "Catalog",
+  "stac_version": "1.1.0",
+  "stac_extensions": [
+    "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json"
+  ],
+  "id": "alphaearth-embeddings",
+  "title": "AlphaEarth Foundations Satellite Embedding",
+  "description": "A Portolan mirror of the AlphaEarth Foundations Satellite Embedding dataset (Google Earth Engine GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL): global, annual, 64-dimension embeddings at 10 m from Google and Google DeepMind, one layer per year from 2017. The COGs stay in Taylor Geospatial's copy on Source Cooperative; this catalog adds one STAC item per COG with its size and checksum, a stac-geoparquet index, a coverage map, a global RGB overview per year and documentation. Read the [agent guide](AGENTS.md) before querying. The AlphaEarth Foundations Satellite Embedding [dataset](https://developers.google.com/earth-engine/datasets/catalog/GOOGLE_SATELLITE_EMBEDDING_V1_ANNUAL) is produced by Google and Google DeepMind.",
+  "updated": "2026-12-25T01:06:00Z",
+  "links": [
+    {
+      "rel": "root",
+      "href": "./catalog.json",
+      "type": "application/json",
+      "title": "AlphaEarth Foundations Satellite Embedding"
+    },
+    {
+      "rel": "self",
+      "href": "https://data.source.coop/portolan-mirrors/alphaearth-embeddings/catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "describedby",
+      "href": "./README.md",
+      "type": "text/markdown",
+      "title": "Catalog README"
+    },
+    {
+      "rel": "agents",
+      "href": "./AGENTS.md",
+      "type": "text/markdown",
+      "title": "Catalog agent guide"
+    },
+    {
+      "rel": "child",
+      "href": "./aef-annual/collection.json",
+      "type": "application/json",
+      "title": "AlphaEarth Foundations Satellite Embedding V1, annual (10 m, 64 dimensions)"
+    },
+    {
+      "rel": "alternate",
+      "href": "https://browser.portolan-sdi.org/#/external/data.source.coop/portolan-mirrors/alphaearth-embeddings/catalog.json",
+      "type": "text/html",
+      "title": "Open in the data browser"
+    },
+    {
+      "rel": "vcs",
+      "href": "https://github.com/portolan-mirrors/alphaearth-embeddings",
+      "type": "text/html",
+      "title": "Source repository"
+    },
+    {
+      "rel": "issues",
+      "href": "https://github.com/portolan-mirrors/alphaearth-embeddings/issues",
+      "type": "text/html",
+      "title": "Report a problem"
+    },
+    {
+      "rel": "about",
+      "href": "https://source.coop/portolan-mirrors/alphaearth-embeddings",
+      "type": "text/html",
+      "title": "Hosting repository on Source Cooperative"
+    }
+  ]
+}

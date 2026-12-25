@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Offline tests of the change detection in tools/sync.py.
+
+Small probe and listing fixtures and a stubbed rebuild, no network.
+Run: .venv/bin/python tests/test_sync.py   (needs pyarrow)
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+
+import pyarrow as pa  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+
+import sync  # noqa: E402
+
+A = "2024/10N/xaaa-0000000000-0000000000"
+B = "2024/33S/xbbb-0000008192-0000000000"
+BASE = [(A + ".tiff", 10, "e1-3"), (A + ".vrt", 1, "v1"), (B + ".tiff", 20, "e2"),
+        ("aef_index.parquet", 5, "i1")]
+PROBE = {"folders": ["2024"], "files": {"aef_index.parquet": [5, "i1"]}}
+failures = []
+
+
+def check(cond, msg):
+    if not cond:
+        failures.append(msg)
+        print(f"FAIL  {msg}")
+
+
+def write_listing(path: Path, rows) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist(
+        [{"key": k, "size": s, "etag": e, "last_modified": "2026-01-01T00:00:00Z",
+          "checksum_algorithm": "CRC64NVME"} for k, s, e in rows]), path)
+
+
+def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE):
+    listing, previous = tmp / "listing.parquet", tmp / "previous.parquet"
+    out = tmp / "gh-output"
+    out.write_text("")
+    steps = []
+
+    def fake_run(script, *args):
+        steps.append((script, args))
+        if script == "listing.py":
+            write_listing(listing, new)
+
+    def fake_previous():
+        if old is None:
+            return False
+        write_listing(previous, old)
+        return True
+
+    sync.run, sync.fetch_previous = fake_run, fake_previous
+    sync.probe = lambda: json.loads(json.dumps(probe_new))
+    sync.previous_probe = lambda: None if probe_old is None else json.loads(json.dumps(probe_old))
+    sync.fetch_checksums = lambda: False
+    sync.LISTING, sync.PREVIOUS = listing, previous
+    sync.DIFF, sync.PROBE = tmp / "sync" / "diff.json", tmp / "sync" / "upstream.json"
+    sync.CHECKSUMS = tmp / "checksums.parquet"
+    os.environ["GITHUB_OUTPUT"] = str(out)
+    sys.argv = ["sync.py", *argv]
+    rc = sync.main()
+    diff = tmp / "sync" / "diff.json"
+    report = json.loads(diff.read_text()) if diff.exists() else None
+    if diff.exists():
+        diff.unlink()
+    return rc, [s for s, _ in steps], steps, out.read_text(), report
+
+
+with tempfile.TemporaryDirectory() as d:
+    tmp = Path(d)
+    rc, names, _, out, report = run_main(tmp, BASE, BASE)
+    check(rc == 0 and "changed=false" in out and "state=false" in out,
+          "an unchanged probe reports changed=false and no state to write")
+    check(names == [] and report is None, f"an unchanged probe lists nothing: {names}")
+    check(json.loads((tmp / "sync" / "upstream.json").read_text()) == PROBE,
+          "the probe is saved for publish_state.py")
+
+    rc, names, _, out, report = run_main(tmp, BASE, BASE, ["--full"])
+    check(names == ["listing.py"] and "changed=false" in out and "state=true" in out,
+          f"--full lists every year and rebuilds nothing when nothing moved: {names}")
+
+    moved = {"folders": ["2024"], "files": {"aef_index.parquet": [5, "i2"]}}
+    rc, names, _, out, report = run_main(tmp, BASE, BASE, probe_new=moved)
+    check(names == ["listing.py"] and "changed=false" in out and "state=true" in out,
+          "a regenerated index with the same files records the probe only")
+
+    rc, names, _, out, report = run_main(tmp, BASE, BASE, ["--force"])
+    check("changed=true" in out and "assemble.py" in names, "--force rebuilds")
+    check("make_overview.py" not in names, "--force with nothing changed builds no overview")
+
+    c = "2026/10N/xccc-0000000000-0000000000"
+    new_year = BASE + [(c + ".tiff", 11, "f1"), (c + ".vrt", 1, "f2")]
+    probe26 = {"folders": ["2024", "2026"], "files": {"aef_index.parquet": [6, "i3"]}}
+    rc, names, steps, out, report = run_main(tmp, BASE, new_year, probe_new=probe26)
+    check(report["new_years"] == [2026] and report["added"] == 2, f"new year detected: {report}")
+    check("changed=true" in out and "years=2026" in out, f"outputs: {out!r}")
+    overviews = [a for s, a in steps if s == "make_overview.py"]
+    check(len(overviews) == 1 and overviews[0][0] == "2026", f"one overview for 2026: {overviews}")
+    check([a for s_, a in steps if s_ == "make_thumbnail.py"] == [("2026",)],
+          "a new newest year re-renders the thumbnail from that year")
+    order = [n for n in names if n != "make_overview.py"]
+    check(order == ["listing.py", "checksums.py", "fetch_index.py", "build_items.py",
+                    "make_coverage.py", "make_thumbnail.py", "assemble.py"], f"step order: {order}")
+    check(names.index("make_overview.py") < names.index("make_thumbnail.py"),
+          "the overview is built before the thumbnail renders it")
+
+    replaced = [(A + ".tiff", 10, "e9-3")] + BASE[1:]
+    rc, names, steps, out, report = run_main(tmp, BASE, replaced, ["--full"])
+    check(report["changed"] == 1 and report["years"] == [2024], f"replaced COG: {report}")
+    check("make_thumbnail.py" in names, "a change in the newest year re-renders the thumbnail")
+
+    rc, names, steps, out, report = run_main(tmp, BASE, BASE[:3] + [("manifest.txt", 1, "m")],
+                                             ["--full"])
+    check(report["added"] == 0 and "changed=false" in out,
+          f"top-level files are not items: {report}")
+
+    older = [("2023/10N/xddd-0000000000-0000000000.tiff", 9, "d1")]
+    rc, names, steps, out, report = run_main(tmp, older + BASE, older, ["--full"])
+    check(report["removed_years"] == [2024] and report["years"] == [],
+          f"a withdrawn year is reported: {report}")
+    thumbs = [a for s_, a in steps if s_ == "make_thumbnail.py"]
+    check(thumbs == [("2023",)] and "make_overview.py" not in names,
+          f"a withdrawn newest year re-renders the thumbnail from 2023: {thumbs}")
+
+    rc, names, steps, out, report = run_main(tmp, None, BASE, probe_old=None)
+    check("changed=true" in out and report["added"] == 3, f"no state yet: everything is new {report}")
+
+    # a fresh checkout has no work/: it must exist before listing.py writes
+    nested = tmp / "fresh" / "work" / "listing.parquet"
+    seen = []
+
+    def strict_run(script, *args):
+        if script == "listing.py":
+            seen.append(nested.parent.is_dir())
+            write_listing(nested, BASE)
+
+    sync.run, sync.LISTING = strict_run, nested
+    sync.main()
+    check(seen == [True], "work/ is created before listing.py runs")
+
+if failures:
+    raise SystemExit(f"{len(failures)} failure(s)")
+print("OK: sync tests passed")

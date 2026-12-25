@@ -156,7 +156,13 @@ env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm \
   && env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
 ```
 
-`publish.py` uploads `catalog/` 1:1 and never deletes. The item JSON of a
+`publish.py` uploads data and documents first, then styles, then item JSON,
+then catalogs and collections one depth at a time, deepest first, and stops
+at the first failed phase, so a published catalog never links a file that
+failed to upload. Re-running it resumes: unchanged files
+are skipped by their ETag, multipart ones included.
+
+It uploads `catalog/` 1:1 and never deletes. The item JSON of a
 COG withdrawn upstream therefore stays in the bucket, absent from
 `items.parquet` and unreachable from the current root catalog. When a whole
 block, zone or year is withdrawn, its old subcatalogs and their README and
@@ -173,16 +179,12 @@ and the deletion. The latest publication must have finished: after the
 rebuild, `git diff --exit-code -- catalog/` must be clean, as CI requires.
 A diff (for example a new `items.parquet` checksum in `collection.json`)
 means a publication stopped part way and the bucket still serves older
-catalogs; finish it and pull its commit before deleting anything. A fresh or older checkout is not a baseline: the year
-folders are not in git. Then delete every object under the year folders
+catalogs; finish it and pull its commit before deleting anything. A fresh
+or older checkout is not a baseline: the year folders are not in git. Then delete every object under the year folders
 that has no file at the same path under `catalog/` (obsolete subcatalogs,
 their documents and their items alike), and the overview of a year the
 published collection no longer lists. Keep the overviews of surviving
-years, which a checkout may lack locally. It uploads data and
-documents first, then styles, then item JSON, then catalogs and collections
-one depth at a time, deepest first, and stops at the first failed phase, so a published catalog never
-links a file that failed to upload. Re-running it resumes: unchanged files
-are skipped by their ETag, multipart ones included.
+years, which a checkout may lack locally.
 
 ## License
 

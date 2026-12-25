@@ -176,8 +176,8 @@ def sha256_multihash(path: Path) -> str:
     return "1220" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-# the overview fields assemble.py keeps; it regenerates roles and the dates
-KEPT_FIELDS = ("href", "type", "file:size", "file:checksum")
+# the overview fields assemble.py regenerates; every other field is kept
+REGENERATED = ("roles", "start_datetime", "end_datetime")
 
 
 def require_current_checkout(rebuilt: list[int], surviving: list[int],
@@ -195,7 +195,7 @@ def require_current_checkout(rebuilt: list[int], surviving: list[int],
         return
 
     def kept_fields(asset: dict | None) -> dict | None:
-        return None if asset is None else {k: asset.get(k) for k in KEPT_FIELDS}
+        return None if asset is None else {k: v for k, v in asset.items() if k not in REGENERATED}
 
     local = json.loads((COLL / "collection.json").read_text())["assets"]
     remote = published.get("assets", {})
@@ -283,10 +283,15 @@ def main() -> int:
                    and before.get("files", {}).get(INDEX) != now["files"].get(INDEX))
     if have_previous and index_entry(PREVIOUS) != index_entry(LISTING):
         index_moved = True
+    if not moved and not index_moved and fetch_published_collection() is None:
+        # the listing state exists but the catalog does not (a publication
+        # that failed before its collection): build it all again
+        print("no published collection.json: rebuilding everything")
+        index_moved = True
     if not moved and index_moved and not args.force:
         # The publisher's index supplies the footprints and grid of every
         # item: rebuild the items, the coverage and the tree, no overview.
-        print(f"{INDEX} changed without a COG or VRT moving: rebuilding the items")
+        print("no COG or VRT moved, but the items need rebuilding")
         years = rebuild([], None, sorted(cog_years(new)))
         output(changed="true", state="true", years=",".join(str(y) for y in years))
         print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")

@@ -175,6 +175,11 @@ with tempfile.TemporaryDirectory() as d:
     err = attempt(newthumb, new=[(two[0][0], 9, "d2")] + BASE)  # 2023 only: no thumbnail render
     check(err is not None and "thumbnail" in err, f"a stale local thumbnail stops the sync: {err}")
 
+    # a full diff with nothing moved still rebuilds when the catalog is not published
+    rc, names, steps, out, report = run_main(tmp, two, two, ["--full"], published=None)
+    check("changed=true" in out and sorted(a[0] for s_, a in steps if s_ == "make_overview.py")
+          == ["2023", "2024"], f"a missing published collection triggers a full rebuild: {names}")
+
     # an incremental rebuild sets aside overviews of the years it does not rebuild
     ov = tmp / "coll" / "overviews"
     ov.mkdir(parents=True, exist_ok=True)

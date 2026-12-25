@@ -175,12 +175,6 @@ jobs:
         if: steps.gate.outputs.publish == 'true'
         run: python tools/publish_state.py --confirm
 
-      # publish.py never deletes: remove the item and catalog objects of COGs
-      # withdrawn upstream. Last, so a failure here only opens the issue.
-      - name: Prune objects the tree no longer has
-        if: steps.gate.outputs.publish == 'true'
-        run: python tools/prune.py --confirm
-
       # The probe moved but no file did (a manifest regenerated with the same
       # files): record the probe so the next weekly run is quiet again.
       - name: Record the probe

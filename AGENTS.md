@@ -26,8 +26,7 @@ Never commit item JSON, Parquet or COG files. Edit the tools, not their output.
 
 - **The publish boundary.** `catalog/` is the published catalog, and nothing
   outside it is published. `tools/publish_state.py` writes only the three sync
-  state files under `sync/`. `tools/prune.py` deletes only objects under the
-  year folders that the local tree no longer has.
+  state files under `sync/`.
 - **Imagery stays upstream.** Do not copy the COGs. The overviews are derived
   from their internal overviews, and the checksums come from S3 metadata.
 - **Every claim in a `catalog/**/AGENTS.md` or README is quoted from a source

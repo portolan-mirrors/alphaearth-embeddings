@@ -102,8 +102,7 @@ branch is a dry run. No agent or person takes part.
    overview asset and the styles' year are all derived from the items.
 4. **Publish.** It runs `tests/run_all.py`, publishes the catalog (only files
    whose bytes changed are uploaded), runs the documented queries against the
-   bucket, writes the new sync state, and last deletes the objects of
-   withdrawn items (`tools/prune.py`).
+   bucket, and last writes the new sync state.
 5. **Commit.** A second job, without cloud credentials, commits the tracked
    files the rebuild rewrites. A third opens or updates one "Scheduled sync
    failed" issue.
@@ -157,13 +156,10 @@ env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm \
   && env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
 ```
 
-`publish.py` uploads `catalog/` 1:1 and never deletes. `tools/prune.py`
-(dry run by default, `--confirm` to delete) removes the objects under the
-year folders that the local tree no longer has, such as the items of a
-withdrawn COG; the sync workflow runs it after each publication. It refuses
-to run unless the local tree is whole and published, and it keeps objects
-written in the last 7 hours (`--min-age-hours`), so it never races a
-publication in progress. It uploads data and
+`publish.py` uploads `catalog/` 1:1 and never deletes. The item JSON of a
+COG withdrawn upstream therefore stays in the bucket, linked from no catalog
+and absent from `items.parquet`; remove such objects by hand, after the
+publication that dropped them has finished. It uploads data and
 documents first, then styles, then item JSON, then catalogs and collections
 one depth at a time, deepest first, and stops at the first failed phase, so a published catalog never
 links a file that failed to upload. Re-running it resumes: unchanged files

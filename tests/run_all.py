@@ -22,7 +22,6 @@ TESTS = [
     "test_sync.py",
     "test_publish_state.py",
     "test_checksums.py",
-    "test_prune.py",
     "test_blocks.py",
 ]
 

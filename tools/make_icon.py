@@ -19,9 +19,9 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "catalog" / "_assets" / "icon.png"
-# Web Mercator metres: the Gulf of Guinea to the Alps (land with varied
+# Web Mercator metres, about 4.5° N to 46.8° N: the Gulf of Guinea to the Alps (varied
 # embeddings and some sea, so the crop is never a flat colour)
-BOUNDS = (-1_500_000, 0, 3_500_000, 5_000_000)
+BOUNDS = (-1_400_000, 500_000, 4_000_000, 5_900_000)
 S = 256  # drawn at 4x, saved at 64 px
 
 

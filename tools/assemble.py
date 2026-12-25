@@ -459,6 +459,15 @@ def overview_asset(year: int, latest: bool, span: tuple[str, str]) -> dict | Non
     }
 
 
+def with_year(expr, year: int):
+    """EXPR with every ["==", ["get", "year"], N] clause set to YEAR."""
+    if isinstance(expr, list):
+        if expr[:2] == ["==", ["get", "year"]]:
+            return ["==", ["get", "year"], year]
+        return [with_year(e, year) for e in expr]
+    return expr
+
+
 def update_styles(latest: int) -> None:
     """Point each overview style at the newest overview. The style files are tracked."""
     for path in sorted(STYLES.glob("*.json")):
@@ -470,8 +479,8 @@ def update_styles(latest: int) -> None:
             style["sources"]["overview"]["url"] = (
                 f"cog://{PUBLIC_BASE}/{COLLECTION_ID}/overviews/aef-{latest}-overview.tif")
         for layer in style.get("layers", []):
-            if layer.get("source") == "coverage" and "filter" in layer:
-                layer["filter"] = ["==", ["get", "year"], latest]
+            if layer.get("source") in ("coverage", "flags") and "filter" in layer:
+                layer["filter"] = with_year(layer["filter"], latest)
         # each style names itself; "{year}" in aef:name is the newest year
         if "aef:name" in meta:
             style["name"] = meta["aef:name"].format(year=latest)

@@ -17,7 +17,7 @@ and the publishing steps. This file lists the rules for changing the repository.
 | `catalog/aef-annual/<year>/...` | no (ignored) | yes | `tools/assemble.py` |
 | `catalog/aef-annual/items.parquet` | no | yes | `tools/assemble.py` |
 | `catalog/aef-annual/overviews/*.tif` | no | yes | `tools/make_overview.py` |
-| `catalog/aef-annual/coverage.parquet`, `coverage.pmtiles` | no | yes | `tools/make_coverage.py` |
+| `catalog/aef-annual/coverage.parquet`, `coverage.pmtiles`, `coverage-flags.pmtiles` | no | yes | `tools/make_coverage.py` |
 | `work/` | no | no | `tools/listing.py`, `checksums.py`, `fetch_index.py`, `build_items.py`, `sync.py` |
 
 Never commit item JSON, Parquet or COG files. Edit the tools, not their output.

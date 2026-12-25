@@ -8,7 +8,11 @@ catalog/aef-annual/:
                     footprint was a line), has_vrt and the footprint simplified to 0.0005 degrees (about 50 m),
                     sorted by year and id, with a bbox covering column
   coverage.pmtiles  vector tiles of the same rows, layer `footprints`, zoom 0
-                    to 8, made with tippecanoe
+                    to 8, made with tippecanoe (dense tiles drop features)
+  coverage-flags.pmtiles
+                    the flagged rows only (footprint "pixel-array" or no VRT),
+                    layer `flags`, zoom 0 to 8, with no feature dropped, so
+                    every flag shows at every zoom
 
 The styles draw one year at a time (styles/coverage.json filters on year).
 
@@ -95,7 +99,24 @@ def main() -> int:
                         "--drop-densest-as-needed", "--extend-zooms-if-still-dropping",
                         "--simplification=4", "-P", "--force", str(seq)], check=True)
         shutil.move(str(pm), COLL / "coverage.pmtiles")
+
+        flagged = [r for r in data if r["footprint"] != "index" or not r["has_vrt"]]
+        fseq = Path(tmpdir) / "flags.geojsonl"
+        with fseq.open("w") as fh:
+            for r in flagged:
+                fh.write(json.dumps({"type": "Feature", "properties": {
+                    "id": r["id"], "year": r["year"], "utm_zone": r["utm_zone"],
+                    "footprint": r["footprint"], "has_vrt": r["has_vrt"]},
+                    "geometry": shapely.geometry.mapping(r["geometry"])}) + "\n")
+        fpm = Path(tmpdir) / "coverage-flags.pmtiles"
+        # no dropping and no tile size limits: a few thousand features
+        subprocess.run(["tippecanoe", "-q", "-o", str(fpm), "-l", "flags", "-Z", "0", "-z", "8",
+                        "--no-feature-limit", "--no-tile-size-limit", "--simplification=4",
+                        "-P", "--force", str(fseq)], check=True)
+        shutil.move(str(fpm), COLL / "coverage-flags.pmtiles")
     print(f"coverage.pmtiles: {(COLL / 'coverage.pmtiles').stat().st_size / 1e6:.1f} MB")
+    print(f"coverage-flags.pmtiles: {len(flagged)} flagged footprints, "
+          f"{(COLL / 'coverage-flags.pmtiles').stat().st_size / 1e6:.1f} MB")
     return 0
 
 

@@ -37,7 +37,8 @@ Item fields beyond core STAC:
   or de-quantize, sum and renormalize.
 - **Point reads work on the COG**, because GDAL follows its bottom-up
   geotransform. For warping or mosaicking, open the `vrt` asset instead, with
-  `AWS_NO_SIGN_REQUEST=YES` set (band 1 there reads -40, as on the COG).
+  `AWS_NO_SIGN_REQUEST=YES` set. At the 2024 point used below (-123.26,
+  44.56), band 1 reads -40 through both the VRT and the COG.
 - **Items overlap** at zone edges, and footprints are pixel-array bounds, so a
   point can match two items in a year, one per zone. Either is valid where it
   has data; a -128 result means that file is masked there.

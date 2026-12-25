@@ -1228,25 +1228,36 @@
       "roles": [
         "style"
       ],
-      "file:size": 3277,
-      "file:checksum": "12208c8e25ede26c026938db7b0c3282ffb184df6faf713f355ad282310414b0801b"
+      "file:size": 4147,
+      "file:checksum": "12202d6591cf4095b69d9e04fce6c3666d6d5c7c0b98c1dd6bd5e89526bacd5c9c5b"
     },
     "coverage": {
       "href": "./coverage.pmtiles",
       "type": "application/vnd.pmtiles",
       "title": "COG footprints (PMTiles)",
-      "description": "Vector tiles of every item footprint, all years, made by tools/make_coverage.py from coverage.parquet. Layer `footprints`, with id, year, utm_zone and href.",
+      "description": "Vector tiles of every item footprint, all years, made by tools/make_coverage.py from coverage.parquet. Layer `footprints`, with id, year, utm_zone, href, footprint (`index` or `pixel-array`) and has_vrt. Dense low-zoom tiles drop some features.",
       "roles": [
         "visual"
       ],
-      "file:size": 84225654,
-      "file:checksum": "1220dc5fb4587912537f1e1dd54ca630db935e2eaefa8f66ce18caffb52833cb5f2c"
+      "file:size": 84225653,
+      "file:checksum": "12201f4bb0a9fa1caa119cfaf0f97dd068bf77c88a35f3e59fd53097a1b20668c54e"
+    },
+    "coverage-flags": {
+      "href": "./coverage-flags.pmtiles",
+      "type": "application/vnd.pmtiles",
+      "title": "Flagged COG footprints (PMTiles)",
+      "description": "Vector tiles of the footprints rebuilt from the pixel array and of the COGs without a VRT, all years, layer `flags` (id, year, utm_zone, footprint, has_vrt). No feature is dropped at any zoom.",
+      "roles": [
+        "visual"
+      ],
+      "file:size": 1091065,
+      "file:checksum": "12201315726d210005bf4f1a178f56cb83f28e1f033be4a5a2a7f7d76714c4931213"
     },
     "coverage-data": {
       "href": "./coverage.parquet",
       "type": "application/vnd.apache.parquet",
       "title": "COG footprints (GeoParquet)",
-      "description": "One row per item: id, year, utm_zone, the COG href and its footprint. The source of coverage.pmtiles; for the full item records use items.parquet.",
+      "description": "One row per item: id, year, utm_zone, the COG href, footprint (`index`, or `pixel-array` where the publisher's footprint was a line), has_vrt and the simplified footprint geometry. The source of both PMTiles; for the full item records use items.parquet.",
       "roles": [
         "data"
       ],
@@ -1297,6 +1308,15 @@
       "title": "COG footprints (vector tiles)",
       "pmtiles:layers": [
         "footprints"
+      ]
+    },
+    {
+      "rel": "pmtiles",
+      "href": "./coverage-flags.pmtiles",
+      "type": "application/vnd.pmtiles",
+      "title": "Flagged COG footprints (vector tiles)",
+      "pmtiles:layers": [
+        "flags"
       ]
     },
     {

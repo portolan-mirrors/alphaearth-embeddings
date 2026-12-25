@@ -109,6 +109,11 @@ def main() -> int:
             filters = [layer["filter"] for layer in style["layers"] if "filter" in layer]
             if not filters or any(f != ["==", ["get", "year"], int(years[-1])] for f in filters):
                 errors.append("styles/coverage.json does not draw the newest year")
+            style = json.loads((coll_dir / "styles" / "footprint-quality.json").read_text())
+            want = ["==", ["get", "year"], int(years[-1])]
+            filters = [layer["filter"] for layer in style["layers"] if "filter" in layer]
+            if not filters or any(f != want and want not in f for f in filters):
+                errors.append("styles/footprint-quality.json does not draw the newest year")
     for e in errors[:30]:
         print(f"error  {e}")
     if errors:

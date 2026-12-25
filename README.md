@@ -35,7 +35,8 @@ catalog/
 └── aef-annual/
     ├── collection.json, README.md, AGENTS.md, thumbnail.png, styles/
     ├── items.parquet                          generated
-    ├── coverage.parquet, coverage.pmtiles     generated
+    ├── coverage.parquet, coverage.pmtiles,
+    │   coverage-flags.pmtiles                 generated
     ├── overviews/aef-<year>-overview.tif      generated
     └── <year>/<zone>/<block>/<item>.json      generated, with a catalog.json,
                                                README.md and AGENTS.md per level

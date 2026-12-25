@@ -1239,8 +1239,8 @@
       "roles": [
         "visual"
       ],
-      "file:size": 84225653,
-      "file:checksum": "12201f4bb0a9fa1caa119cfaf0f97dd068bf77c88a35f3e59fd53097a1b20668c54e"
+      "file:size": 84225654,
+      "file:checksum": "12205a274400e29744b8529ee88ede86c59ca95a9b35d06a3e7a5c9e7b5c2d2b8557"
     },
     "coverage-flags": {
       "href": "./coverage-flags.pmtiles",
@@ -1250,8 +1250,8 @@
       "roles": [
         "visual"
       ],
-      "file:size": 1091065,
-      "file:checksum": "12201315726d210005bf4f1a178f56cb83f28e1f033be4a5a2a7f7d76714c4931213"
+      "file:size": 1091483,
+      "file:checksum": "1220a2fed8ecbd68304f9a6a58748f1ea2127df14b3e69617d593f60d422dc40abfd"
     },
     "coverage-data": {
       "href": "./coverage.parquet",

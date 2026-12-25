@@ -109,9 +109,11 @@ def main() -> int:
                     "footprint": r["footprint"], "has_vrt": r["has_vrt"]},
                     "geometry": shapely.geometry.mapping(r["geometry"])}) + "\n")
         fpm = Path(tmpdir) / "coverage-flags.pmtiles"
-        # no dropping and no tile size limits: a few thousand features
+        # no dropping, no tile size limits and no tiny-polygon merging: a few
+        # thousand features, each kept at every zoom
         subprocess.run(["tippecanoe", "-q", "-o", str(fpm), "-l", "flags", "-Z", "0", "-z", "8",
-                        "--no-feature-limit", "--no-tile-size-limit", "--simplification=4",
+                        "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
+                        "--simplification=4",
                         "-P", "--force", str(fseq)], check=True)
         shutil.move(str(fpm), COLL / "coverage-flags.pmtiles")
     print(f"coverage.pmtiles: {(COLL / 'coverage.pmtiles').stat().st_size / 1e6:.1f} MB")

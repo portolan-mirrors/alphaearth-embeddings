@@ -157,9 +157,13 @@ env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm \
 ```
 
 `publish.py` uploads `catalog/` 1:1 and never deletes. The item JSON of a
-COG withdrawn upstream therefore stays in the bucket, linked from no catalog
-and absent from `items.parquet`; remove such objects by hand, after the
-publication that dropped them has finished. It uploads data and
+COG withdrawn upstream therefore stays in the bucket, absent from
+`items.parquet` and unreachable from the current root catalog. When a whole
+block, zone or year is withdrawn, its old subcatalogs and their README and
+AGENTS.md stay too, still linking those items. After the publication that
+dropped them has finished, delete by hand every object under the year
+folders that has no file at the same path under `catalog/`: obsolete
+subcatalogs, their documents and their items alike. It uploads data and
 documents first, then styles, then item JSON, then catalogs and collections
 one depth at a time, deepest first, and stops at the first failed phase, so a published catalog never
 links a file that failed to upload. Re-running it resumes: unchanged files

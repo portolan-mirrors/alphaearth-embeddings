@@ -171,28 +171,46 @@ def fetch_published_collection() -> dict | None:
     return json.loads(path.read_text())
 
 
-def adopt_published_overviews(keep: list[int]) -> None:
-    """Take the overview assets of the years not rebuilt now from the bucket.
+def sha256_multihash(path: Path) -> str:
+    import hashlib
+    return "1220" + hashlib.sha256(path.read_bytes()).hexdigest()
 
-    Their files are set aside, so assemble.py keeps whatever collection.json
-    says about them; in a reused checkout that may be older than what CI has
-    published since. The published collection describes the files the bucket
-    really holds.
+
+def require_current_checkout(rebuilt: list[int], surviving: list[int],
+                             thumbnail: int | None) -> None:
+    """Stop unless the tracked metadata of what is not rebuilt matches the bucket.
+
+    An incremental rebuild keeps collection.json's entries for the overviews
+    it does not rebuild, and the local thumbnail when it does not render one.
+    In a checkout older than the last CI publication those describe files the
+    bucket no longer holds, so the sync stops and asks for a git pull instead
+    of publishing them. A first publication, with nothing in the bucket yet,
+    must rebuild every overview.
     """
+    kept = [y for y in surviving if y not in rebuilt]
     published = fetch_published_collection()
     if published is None:
+        if kept:
+            raise SystemExit(f"no published collection.json to check the overviews of {kept} "
+                             "against: rebuild them all (tools/make_overview.py) first")
         return
-    path = COLL / "collection.json"
-    coll = json.loads(path.read_text())
-    for key, asset in published.get("assets", {}).items():
-        if key.startswith("overview-") and int(key.split("-")[1]) not in keep:
-            coll["assets"][key] = asset
-    path.write_text(json.dumps(coll, indent=2, ensure_ascii=False) + "\n")
+    local = json.loads((COLL / "collection.json").read_text())["assets"]
+    remote = published.get("assets", {})
+    stale = [f"overview-{y}" for y in kept
+             if f"overview-{y}" not in remote or remote[f"overview-{y}"] != local.get(f"overview-{y}")]
+    if thumbnail is None:
+        png = COLL / "thumbnail.png"
+        want = remote.get("thumbnail", {}).get("file:checksum")
+        if not png.exists() or want is None or sha256_multihash(png) != want:
+            stale.append("thumbnail")
+    if stale:
+        raise SystemExit(f"this checkout's {', '.join(stale)} differ from the published catalog: "
+                         "git pull (CI may have published since), then sync again")
 
 
-def rebuild(years: list[int], thumbnail: int | None) -> None:
+def rebuild(years: list[int], thumbnail: int | None, surviving: list[int]) -> None:
     set_aside_overviews(years)
-    adopt_published_overviews(years)
+    require_current_checkout(years, surviving, thumbnail)
     if not CHECKSUMS.exists():
         fetch_checksums()
     run("checksums.py", str(LISTING), str(CHECKSUMS))
@@ -247,16 +265,17 @@ def main() -> int:
     moved = report["added"] + report["removed"] + report["changed"]
     print(f"\nlisting diff: {report['added']} added, {report['removed']} removed, "
           f"{report['changed']} changed; new years: {report['new_years'] or 'none'}")
-    if before is not None:
-        index_moved = before.get("files", {}).get(INDEX) != now["files"].get(INDEX)
-    else:
-        # no probe state: compare the index in the two listings instead
-        index_moved = have_previous and index_entry(PREVIOUS) != index_entry(LISTING)
+    # either comparison counts: a probe upload that failed can leave the
+    # probe state behind the listing state
+    index_moved = (before is not None
+                   and before.get("files", {}).get(INDEX) != now["files"].get(INDEX))
+    if have_previous and index_entry(PREVIOUS) != index_entry(LISTING):
+        index_moved = True
     if not moved and index_moved and not args.force:
         # The publisher's index supplies the footprints and grid of every
         # item: rebuild the items, the coverage and the tree, no overview.
         print(f"{INDEX} changed without a COG or VRT moving: rebuilding the items")
-        rebuild([], None)
+        rebuild([], None, sorted(cog_years(new)))
         output(changed="true", state="true", years="")
         print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")
         return 0
@@ -271,7 +290,7 @@ def main() -> int:
     new_years = sorted(cog_years(new))
     newest_moved = bool(new_years) and (not old_years or old_years[-1] != new_years[-1])
     thumbnail = new_years[-1] if new_years and (new_years[-1] in years or newest_moved) else None
-    rebuild(years, thumbnail)
+    rebuild(years, thumbnail, new_years)
     output(changed="true", state="true", years=",".join(str(y) for y in years))
     print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")
     return 0

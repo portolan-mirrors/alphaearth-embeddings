@@ -555,16 +555,18 @@ def phases(uploads: list[Upload]) -> list[tuple[str, list[Upload]]]:
         return u.local.name in ("catalog.json", "collection.json")
 
     def is_style(u: Upload) -> bool:
-        return u.local.name.endswith(".json") and "styles" in u.local.parts
+        # by key, which is relative to the publish root, not the checkout
+        return u.local.name.endswith(".json") and "/styles/" in f"/{u.key}"
 
     data = [u for u in uploads if not u.local.name.endswith(".json")]
     styles = [u for u in uploads if is_style(u)]
     items = [u for u in uploads if u.local.name.endswith(".json")
              and not is_style(u) and not is_node(u)]
+    # nodes are neither styles nor items, so each key is in one phase only
     out = [("data", data), ("styles", styles), ("items", items)]
     by_depth: dict[int, list[Upload]] = {}
     for u in uploads:
-        if is_node(u):
+        if is_node(u) and not is_style(u):
             by_depth.setdefault(u.key.count("/"), []).append(u)
     for depth in sorted(by_depth, reverse=True):
         out.append((f"catalogs at depth {depth}", by_depth[depth]))

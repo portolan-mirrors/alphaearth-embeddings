@@ -133,6 +133,9 @@ What to check when the sync fails:
 - **Commit job failed after a publish.** The bucket is ahead of git, and CI's
   `--from-published` diff fails. Rerun the commit job from the run page. It
   also runs when only the final state upload failed.
+- **"differ from the published catalog: git pull".** A sync in a checkout
+  older than the last publication would republish old overview or thumbnail
+  metadata, so it stops. Pull and sync again.
 - **The schedule stopped.** GitHub disables a schedule after 60 days with no
   repository activity. Re-enable it in the Actions tab.
 

@@ -171,7 +171,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # --- upload order: referenced files before the documents that link them ----
 def _u(rel: str) -> Upload:
-    return Upload(Path("/c") / rel, "p/" + rel, "x")
+    # a checkout under a directory named styles must not make everything a style
+    return Upload(Path("/styles/c") / rel, "p/" + rel, "x")
 
 ordered = phases([_u("catalog.json"), _u("c/2017/catalog.json"), _u("c/2017/z/b/i.json"),
                   _u("c/collection.json"), _u("c/items.parquet"), _u("c/styles/s.json"),
@@ -183,6 +184,8 @@ check([n for n, _ in ordered] == ["data", "styles", "items", "catalogs at depth 
 check(set(names["data"]) == {"p/c/items.parquet", "p/c/README.md"}, "data and docs go first")
 check(names["styles"] == ["p/c/styles/s.json"], "styles after the data they point at")
 check(names["items"] == ["p/c/2017/z/b/i.json"], "items before any catalog")
+keys = [u.key for _, batch in ordered for u in batch]
+check(len(keys) == len(set(keys)) == 7, "each upload is in exactly one phase")
 check(names["catalogs at depth 3"] == ["p/c/2017/catalog.json"]
       and names["catalogs at depth 1"] == ["p/catalog.json"],
       "catalogs deepest first, the root alone at the very end")

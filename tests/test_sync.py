@@ -19,6 +19,9 @@ import pyarrow.parquet as pq  # noqa: E402
 
 import sync  # noqa: E402
 
+REAL_CHECK = sync.require_current_checkout
+SKIP = object()  # run_main(published=SKIP): the checkout is taken as current
+
 A = "2024/10N/xaaa-0000000000-0000000000"
 B = "2024/33S/xbbb-0000008192-0000000000"
 BASE = [(A + ".tiff", 10, "e1-3"), (A + ".vrt", 1, "v1"), (B + ".tiff", 20, "e2"),
@@ -40,7 +43,7 @@ def write_listing(path: Path, rows) -> None:
           "checksum_algorithm": "CRC64NVME"} for k, s, e in rows]), path)
 
 
-def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE, published=None):
+def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE, published=SKIP):
     listing, previous = tmp / "listing.parquet", tmp / "previous.parquet"
     out = tmp / "gh-output"
     out.write_text("")
@@ -61,7 +64,11 @@ def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE, pub
     sync.probe = lambda: json.loads(json.dumps(probe_new))
     sync.previous_probe = lambda: None if probe_old is None else json.loads(json.dumps(probe_old))
     sync.fetch_checksums = lambda: False
-    sync.fetch_published_collection = lambda: published
+    if published is SKIP:
+        sync.require_current_checkout = lambda *a: None
+    else:
+        sync.require_current_checkout = REAL_CHECK
+        sync.fetch_published_collection = lambda: published
     sync.LISTING, sync.PREVIOUS = listing, previous
     sync.DIFF, sync.PROBE = tmp / "sync" / "diff.json", tmp / "sync" / "upstream.json"
     sync.CHECKSUMS = tmp / "checksums.parquet"
@@ -121,16 +128,45 @@ with tempfile.TemporaryDirectory() as d:
     check("changed=true" in out and "build_items.py" in names,
           f"an index change seen in the listings alone rebuilds the items: {names}")
 
-    # an incremental rebuild takes the untouched years' overview assets from the bucket
+    # matching probes but a changed index in the listings (a probe upload
+    # that failed): the full diff still rebuilds the items
+    rc, names, _, out, report = run_main(tmp, BASE, BASE[:3] + [("aef_index.parquet", 5, "i7")],
+                                         ["--full"])
+    check("changed=true" in out and "build_items.py" in names,
+          f"a stale probe does not mask an index change in the listings: {names}")
+
+    # an incremental rebuild stops when the checkout is behind the bucket
     coll = tmp / "coll"
     coll.mkdir(parents=True, exist_ok=True)
-    (coll / "collection.json").write_text(json.dumps({"assets": {
-        "overview-2023": {"file:checksum": "old"}, "overview-2024": {"file:checksum": "local"}}}))
-    pub = {"assets": {"overview-2023": {"file:checksum": "new"}, "overview-2024": {"file:checksum": "pub"}}}
-    run_main(tmp, BASE, [(A + ".tiff", 10, "e9-3")] + BASE[1:], ["--full"], published=pub)
-    got = json.loads((coll / "collection.json").read_text())["assets"]
-    check(got["overview-2023"]["file:checksum"] == "new" and got["overview-2024"]["file:checksum"] == "local",
-          f"untouched years adopt the published overview asset, rebuilt years keep theirs: {got}")
+    (coll / "thumbnail.png").write_bytes(b"png")
+    thumb = {"file:checksum": sync.sha256_multihash(coll / "thumbnail.png")}
+    two = [("2023/10N/xddd-0000000000-0000000000.tiff", 9, "d1")] + BASE
+
+    def local(assets):
+        (coll / "collection.json").write_text(json.dumps({"assets": assets}))
+
+    def attempt(published, new=None):
+        try:
+            run_main(tmp, two, new or [two[0], (A + ".tiff", 10, "e9-3")] + BASE[1:],
+                     ["--full"], published=published)
+        except SystemExit as exc:
+            return str(exc)
+        return None
+
+    local({"overview-2023": {"file:checksum": "a"}, "overview-2024": {"file:checksum": "x"},
+           "thumbnail": thumb})
+    pub = {"assets": {"overview-2023": {"file:checksum": "a"}, "overview-2024": {"file:checksum": "y"},
+                      "thumbnail": thumb}}
+    check(attempt(pub) is None, "a current checkout rebuilds 2024 and keeps 2023")
+    stale = dict(pub, assets=dict(pub["assets"], **{"overview-2023": {"file:checksum": "b"}}))
+    err = attempt(stale)
+    check(err is not None and "overview-2023" in err and "git pull" in err,
+          f"an untouched overview that differs from the bucket stops the sync: {err}")
+    err = attempt(None)
+    check(err is not None and "2023" in err, f"no published collection and a kept year stops: {err}")
+    newthumb = dict(pub, assets=dict(pub["assets"], thumbnail={"file:checksum": "1220beef"}))
+    err = attempt(newthumb, new=[(two[0][0], 9, "d2")] + BASE)  # 2023 only: no thumbnail render
+    check(err is not None and "thumbnail" in err, f"a stale local thumbnail stops the sync: {err}")
 
     # an incremental rebuild sets aside overviews of the years it does not rebuild
     ov = tmp / "coll" / "overviews"
@@ -166,7 +202,7 @@ with tempfile.TemporaryDirectory() as d:
     check(report["changed"] == 1 and report["years"] == [2024], f"replaced COG: {report}")
     check("make_thumbnail.py" in names, "a change in the newest year re-renders the thumbnail")
 
-    rc, names, steps, out, report = run_main(tmp, BASE, BASE[:3] + [("manifest.txt", 1, "m")],
+    rc, names, steps, out, report = run_main(tmp, BASE, BASE + [("manifest.txt", 1, "m")],
                                              ["--full"])
     check(report["added"] == 0 and "changed=false" in out,
           f"top-level files are not items: {report}")

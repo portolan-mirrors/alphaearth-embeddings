@@ -171,8 +171,8 @@ def write_parquet() -> None:
 
     rustac writes one year at a time (one schema per write; a year without a
     given asset would not fit another's), and pyarrow joins the years under
-    one schema with the merged GeoParquet metadata. Memory stays at one year
-    of items.
+    one schema with the merged GeoParquet metadata, appending one year at a
+    time. Memory stays at one year of items.
     """
     tmpdir = Path(tempfile.mkdtemp(dir=COLL, prefix="parts-"))
     try:
@@ -185,11 +185,18 @@ def write_parquet() -> None:
             del batch
         metas = [pq.read_metadata(p).metadata for p in parts]
         geo = merged_geo([json.loads(m[b"geo"]) for m in metas])
-        table = pa.concat_tables([pq.read_table(p) for p in parts], promote_options="permissive")
-        table = table.replace_schema_metadata({b"geo": json.dumps(geo).encode(),
-                                               b"stac-geoparquet": metas[0][b"stac-geoparquet"]})
+        schema = pa.unify_schemas([pq.read_schema(p) for p in parts], promote_options="permissive")
+        schema = schema.with_metadata({b"geo": json.dumps(geo).encode(),
+                                       b"stac-geoparquet": metas[0][b"stac-geoparquet"]})
+        empty = schema.empty_table()
         tmp = COLL / "items.part.parquet"
-        pq.write_table(table, tmp, compression="zstd", row_group_size=8192)
+        with pq.ParquetWriter(tmp, schema, compression="zstd") as writer:
+            for part in parts:
+                # promote one year to the shared schema (a year without a vrt
+                # asset gains it as null), then append it
+                table = pa.concat_tables([empty, pq.read_table(part)], promote_options="permissive")
+                writer.write_table(table.select(schema.names).cast(schema), row_group_size=8192)
+                del table
         tmp.replace(COLL / "items.parquet")
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

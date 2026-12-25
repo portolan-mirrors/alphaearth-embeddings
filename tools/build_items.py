@@ -137,6 +137,8 @@ def build_item(idx: dict, tiff: dict, vrt: dict | None, sums: dict[str, dict]) -
             "description": ("A warped VRT the host provides beside each COG. It reads the COG "
                             f"through /vsis3/{UPSTREAM_BUCKET}/..., so set AWS_NO_SIGN_REQUEST=YES."),
             "roles": ["data", "virtual"],
+            # north-up, unlike the COG: overrides the item's proj:transform
+            "proj:transform": [float(PIXEL), 0.0, west, 0.0, -float(PIXEL), north],
             "file:size": vrt["size"],
             "file:checksum": sums[vrt["key"]]["checksum"],
         }

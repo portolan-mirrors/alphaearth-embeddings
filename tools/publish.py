@@ -171,9 +171,13 @@ def collect_uploads(config: dict[str, str], root: Path = ROOT) -> list[Upload]:
         sys.exit(f"publish_dir does not exist: {base}")
     uploads = []
     for path in sorted(base.rglob("*")):
+        rel = path.relative_to(base)
+        if path.is_symlink() and is_publishable(rel):
+            # a link would publish its target's bytes, which may lie outside
+            # the published directory
+            sys.exit(f"refusing to publish a symlink: {rel}")
         if not path.is_file():
             continue
-        rel = path.relative_to(base)
         if not is_publishable(rel):
             continue
         key = f"{prefix}/{rel.as_posix()}" if prefix else rel.as_posix()
@@ -189,10 +193,32 @@ def md5(path: Path) -> str:
     return digest.hexdigest()
 
 
+PART_SIZE = 64 * 1024 * 1024
+
+
+def multipart_etag(path: Path, parts: int, part_size: int = PART_SIZE) -> str | None:
+    """The ETag S3 gives PATH uploaded in PART_SIZE parts, or None if that is not PARTS parts.
+
+    A multipart ETag is the MD5 of the parts' MD5s, a dash and the part count.
+    This script uploads in PART_SIZE parts (transfer_config), so the local file
+    reproduces the ETag of its own earlier upload. An object uploaded with
+    another part size does not match and is uploaded again.
+    """
+    digests = []
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(part_size), b""):
+            digests.append(hashlib.md5(chunk).digest())  # noqa: S324 - S3 ETag
+    if len(digests) != parts:
+        return None
+    return hashlib.md5(b"".join(digests)).hexdigest() + f"-{parts}"  # noqa: S324
+
+
 def is_unchanged(upload: Upload, index: dict[str, tuple[int, str]]) -> bool:
     """True when the object already matches the local bytes.
 
-    A compound (multipart) ETag is not an MD5, so those compare on size alone.
+    A compound (multipart) ETag is compared with the ETag the local bytes get
+    in this script's part size; a mismatch, including another part size, means
+    changed.
     """
     entry = index.get(upload.key)
     if entry is None:
@@ -202,7 +228,10 @@ def is_unchanged(upload: Upload, index: dict[str, tuple[int, str]]) -> bool:
         return False
     etag = etag.strip('"')
     if "-" in etag:
-        return True
+        base, _, count = etag.partition("-")
+        if not count.isdigit():
+            return False
+        return multipart_etag(upload.local, int(count)) == etag
     return etag == md5(upload.local)
 
 
@@ -270,8 +299,8 @@ def transfer_config():
         from boto3.s3.transfer import TransferConfig
     except ImportError:
         return None
-    return TransferConfig(multipart_threshold=64 * 1024 * 1024,
-                          multipart_chunksize=64 * 1024 * 1024,
+    return TransferConfig(multipart_threshold=PART_SIZE,
+                          multipart_chunksize=PART_SIZE,
                           max_concurrency=4, use_threads=True)
 
 
@@ -494,15 +523,42 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 - stop before any upload
         sys.exit(f"cannot build an AWS session: {exc}")
 
-    failed = upload_all(session, bucket, changed, config)
-    if failed:
-        print(f"\n{len(failed)} of {len(changed)} file(s) failed:",
-              file=sys.stderr)
-        for key in sorted(failed):
-            print(f"  {key}", file=sys.stderr)
-        return 1
-    print(f"\nuploaded {len(changed)} file(s)")
+    done = 0
+    for name, batch in phases(changed):
+        if not batch:
+            continue
+        print(f"phase: {name} ({len(batch)} file(s))", flush=True)
+        failed = upload_all(session, bucket, batch, config)
+        if failed:
+            print(f"\n{len(failed)} of {len(batch)} file(s) failed in phase {name}; "
+                  "later phases were not uploaded:", file=sys.stderr)
+            for key in sorted(failed):
+                print(f"  {key}", file=sys.stderr)
+            return 1
+        done += len(batch)
+    print(f"\nuploaded {done} file(s)")
     return 0
+
+
+def phases(uploads: list[Upload]) -> list[tuple[str, list[Upload]]]:
+    """The uploads in the order that keeps every published reference resolvable.
+
+    Data, documents and styles go first, then item JSON, then the catalogs
+    and collections, deepest first, so a catalog is replaced only after
+    everything it links is in place. A failed phase stops the run before the
+    documents that would point at a missing file.
+    """
+    def is_node(u: Upload) -> bool:
+        return u.local.name in ("catalog.json", "collection.json")
+
+    def is_asset(u: Upload) -> bool:
+        return not u.local.name.endswith(".json") or "styles" in u.local.parts
+
+    assets = [u for u in uploads if is_asset(u)]
+    rest = [u for u in uploads if not is_asset(u)]
+    items = [u for u in rest if not is_node(u)]
+    nodes = sorted((u for u in rest if is_node(u)), key=lambda u: -len(u.local.parts))
+    return [("assets", assets), ("items", items), ("catalogs", nodes)]
 
 
 if __name__ == "__main__":

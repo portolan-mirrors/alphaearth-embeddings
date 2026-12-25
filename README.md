@@ -90,8 +90,10 @@ branch is a dry run. No agent or person takes part.
 2. **Full diff**, when the probe moved, on the monthly run, or with `full`:
    it lists every object (about a minute) and compares them on (key,
    size, ETag) with `sync/listing.parquet`. The monthly run catches a file
-   replaced in place without a new index. No COG or VRT moved: only the probe
-   state is written.
+   replaced in place without a new index. No COG or VRT moved and
+   `aef_index.parquet` unchanged: only the probe state is written. A changed
+   `aef_index.parquet` alone rebuilds the items, the coverage and the tree
+   (it supplies every footprint), but no overview.
 3. **Rebuild.** It asks for the checksums of the new and replaced files only
    (reusing `sync/checksums.parquet`), downloads the publisher's index,
    rebuilds the items, the overview of each year that changed, the coverage
@@ -129,20 +131,33 @@ What to check when the sync fails:
 - **Gates failed.** Nothing was published. Fix the tools and run the workflow
   with `force`.
 - **Commit job failed after a publish.** The bucket is ahead of git, and CI's
-  `--from-published` diff fails. Rerun the commit job from the run page.
+  `--from-published` diff fails. Rerun the commit job from the run page. It
+  also runs when only the final state upload failed.
 - **The schedule stopped.** GitHub disables a schedule after 60 days with no
   repository activity. Re-enable it in the Actions tab.
 
 ## Publishing by hand
 
+Run `tools/sync.py` first (with `--force` to rebuild when nothing moved
+upstream): it is the step that writes the probe, `work/sync/upstream.json`,
+together with the listing and checksums the build used, so the state
+`publish_state.py` uploads always matches the catalog. Chain the uploads so
+the state advances only after the catalog is published:
+
 ```bash
+set -e
+env -u AWS_PROFILE .venv/bin/python tools/sync.py --force
 eval "$(~/.cargo/bin/source-coop creds --format env)"
 env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy            # dry run
-env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm
-env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
+env -u AWS_PROFILE .venv/bin/python tools/publish.py --via-proxy --confirm \
+  && env -u AWS_PROFILE .venv/bin/python tools/publish_state.py --via-proxy --confirm
 ```
 
-`publish.py` uploads `catalog/` 1:1 and never deletes.
+`publish.py` uploads `catalog/` 1:1 and never deletes. It uploads data and
+documents first, then item JSON, then catalogs and collections deepest
+first, and stops at the first failed phase, so a published catalog never
+links a file that failed to upload. Re-running it resumes: unchanged files
+are skipped by their ETag, multipart ones included.
 
 ## License
 

@@ -64,6 +64,8 @@ def run_main(tmp: Path, old, new, argv=(), probe_old=PROBE, probe_new=PROBE):
     sync.LISTING, sync.PREVIOUS = listing, previous
     sync.DIFF, sync.PROBE = tmp / "sync" / "diff.json", tmp / "sync" / "upstream.json"
     sync.CHECKSUMS = tmp / "checksums.parquet"
+    # never the repository's own tree: rebuild() moves overviews aside
+    sync.COLL, sync.WORK = tmp / "coll", tmp / "work"
     os.environ["GITHUB_OUTPUT"] = str(out)
     sys.argv = ["sync.py", *argv]
     rc = sync.main()
@@ -87,10 +89,39 @@ with tempfile.TemporaryDirectory() as d:
     check(names == ["listing.py"] and "changed=false" in out and "state=true" in out,
           f"--full lists every year and rebuilds nothing when nothing moved: {names}")
 
+    manifest = {"folders": ["2024"], "files": {"aef_index.parquet": [5, "i1"], "manifest.txt": [1, "m2"]}}
+    rc, names, _, out, report = run_main(tmp, BASE, BASE, probe_new=manifest)
+    check(names == ["listing.py"] and "changed=false" in out and "state=true" in out,
+          f"a regenerated manifest with the same files records the probe only: {names}")
+
     moved = {"folders": ["2024"], "files": {"aef_index.parquet": [5, "i2"]}}
     rc, names, _, out, report = run_main(tmp, BASE, BASE, probe_new=moved)
-    check(names == ["listing.py"] and "changed=false" in out and "state=true" in out,
-          "a regenerated index with the same files records the probe only")
+    check("changed=true" in out and "build_items.py" in names and "assemble.py" in names
+          and "make_overview.py" not in names,
+          f"a changed publisher index alone rebuilds the items, no overview: {names}")
+
+    # a VRT left behind by a withdrawn year keeps no year alive
+    orphan = [("2023/10N/xddd-0000000000-0000000000.tiff", 9, "d1"), (A + ".vrt", 1, "v1")]
+    rc, names, steps, out, report = run_main(tmp, BASE + orphan[:1], orphan, ["--full"])
+    check(report["removed_years"] == [2024] and "make_overview.py" not in names,
+          f"a year with only a VRT left is withdrawn: {report}")
+    check([a for s_, a in steps if s_ == "make_thumbnail.py"] == [("2023",)],
+          "the thumbnail moves to the newest year with COGs")
+
+    # a moved VRT rebuilds items but no overview
+    vrt_moved = [BASE[0], (A + ".vrt", 1, "v2")] + BASE[2:]
+    rc, names, steps, out, report = run_main(tmp, BASE, vrt_moved, ["--full"])
+    check(report["changed"] == 1 and "build_items.py" in names and "make_overview.py" not in names,
+          f"a replaced VRT rebuilds the items only: {names}")
+
+    # an incremental rebuild sets aside overviews of the years it does not rebuild
+    ov = tmp / "coll" / "overviews"
+    ov.mkdir(parents=True, exist_ok=True)
+    (ov / "aef-2023-overview.tif").write_text("old")
+    run_main(tmp, BASE, [(A + ".tiff", 10, "e9-3")] + BASE[1:], ["--full"])
+    check(not (ov / "aef-2023-overview.tif").exists()
+          and (tmp / "work" / "sync" / "set-aside-overviews" / "aef-2023-overview.tif").exists(),
+          "a stale overview of a year not rebuilt is moved out of the tree")
 
     rc, names, _, out, report = run_main(tmp, BASE, BASE, ["--force"])
     check("changed=true" in out and "assemble.py" in names, "--force rebuilds")

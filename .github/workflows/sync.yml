@@ -63,6 +63,7 @@ jobs:
       changed: ${{ steps.detect.outputs.changed }}
       state: ${{ steps.detect.outputs.state }}
       publish: ${{ steps.gate.outputs.publish }}
+      published: ${{ steps.published.outputs.published }}
       years: ${{ steps.detect.outputs.years }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -161,13 +162,20 @@ jobs:
         if: steps.gate.outputs.publish == 'true'
         run: python tests/test_doc_queries.py
 
+      # From here the bucket holds the new catalog, so git must follow it
+      # even when the state upload below fails: the commit job keys on this.
+      - name: Mark the catalog as published
+        id: published
+        if: steps.gate.outputs.publish == 'true'
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
       # Last: until this succeeds the next run sees the old state and
       # rebuilds again, so a failure anywhere above is retried.
       - name: Advance the sync state
         if: steps.gate.outputs.publish == 'true'
         run: python tools/publish_state.py --confirm
 
-      # The probe moved but no file did (an index regenerated with the same
+      # The probe moved but no file did (a manifest regenerated with the same
       # files): record the probe so the next weekly run is quiet again.
       - name: Record the probe
         if: steps.gate.outputs.publish != 'true' && steps.gate.outputs.state == 'true'
@@ -175,12 +183,14 @@ jobs:
 
   # Commits the tracked files the rebuild rewrites (extent, summaries,
   # updated, overview assets, the year table, the styles, the thumbnail). No
-  # cloud credentials here. If this job fails after a publish, the bucket is
-  # ahead of git: CI's `assemble.py --from-published` diff then fails, and
-  # rerunning this job from the run page commits the saved files.
+  # cloud credentials here. It runs once the catalog is published and its
+  # queries pass, even if advancing the sync state failed afterwards, so git
+  # never stays behind the bucket. If this job itself fails, CI's
+  # `assemble.py --from-published` diff fails, and rerunning this job from the
+  # run page commits the saved files.
   commit:
     needs: sync
-    if: needs.sync.outputs.publish == 'true'
+    if: always() && needs.sync.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

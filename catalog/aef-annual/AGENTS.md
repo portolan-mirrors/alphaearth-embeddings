@@ -22,7 +22,7 @@ Item fields beyond core STAC:
 | `aef:ee_image` | The Earth Engine image the COG was cut from |
 | `aef:ee_offset` | The COG's pixel offset [row, column] in that image |
 | `aef:footprint` | `index` (the publisher's footprint) or `pixel-array` (rebuilt, see the README) |
-| `proj:transform` | Bottom-up: the fifth term is +10 and the origin is the south-west corner |
+| `proj:transform` | Bottom-up: the fifth term is +10 and the origin is the south-west corner. The `vrt` asset overrides it with the north-up grid (fifth term -10, north-west origin) |
 
 ## Rules
 

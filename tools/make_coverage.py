@@ -49,7 +49,7 @@ def geo_metadata(bbox: list[float]) -> bytes:
         "version": "1.1.0", "primary_column": "geometry",
         "columns": {"geometry": {
             "encoding": "WKB", "geometry_types": ["Polygon", "MultiPolygon"],
-            "crs": None, "bbox": bbox,
+            "bbox": bbox,  # no crs member: the GeoParquet default, OGC:CRS84
             "covering": {"bbox": {"xmin": ["bbox", "xmin"], "ymin": ["bbox", "ymin"],
                                   "xmax": ["bbox", "xmax"], "ymax": ["bbox", "ymax"]}}}},
     }).encode()

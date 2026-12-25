@@ -169,7 +169,9 @@ as the GCS README shows.
 - **The COGs are bottom-up.** Taylor Geospatial's README warns: "The COGs in
   this dataset are 'bottom-up' where the origin of the image is the bottom-left
   corner, the y-resolution is positive". `proj:transform` on every item records
-  this (a positive fifth term, origin at the south-west corner). GDAL and
+  this (a positive fifth term, origin at the south-west corner); the `vrt`
+  asset carries its own north-up `proj:transform` (origin at the north-west
+  corner), as `gdalinfo` reports on the VRTs this catalog sampled. GDAL and
   rasterio sample points correctly through the geotransform, which this
   catalog checked against the VRT. For warping, mosaicking or tools that assume
   north-up, use the item's `vrt` asset, a warped VRT the host provides. It

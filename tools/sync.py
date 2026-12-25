@@ -15,8 +15,10 @@ Two levels of change detection, both anonymous and cheap:
    Run when the probe moved, with --full, or on the scheduled monthly run that
    catches a file replaced in place without a new index. The listing is
    compared on (key, size, ETag) with the one the published catalog was built
-   from, <public_base>/sync/listing.parquet. No COG or VRT moved: the probe
-   state is refreshed and nothing is rebuilt.
+   from, <public_base>/sync/listing.parquet. No COG or VRT moved and the
+   publisher's aef_index.parquet is unchanged: the probe state is refreshed
+   and nothing is rebuilt. A changed index alone rebuilds the items, the
+   coverage and the tree, since it supplies every footprint.
 
 When files moved, it fetches CRC64NVME checksums for the new and replaced
 multipart objects only (tools/checksums.py, reusing sync/checksums.parquet),
@@ -53,6 +55,8 @@ PROBE = WORK / "sync" / "upstream.json"
 DIFF = WORK / "sync" / "diff.json"
 TOOLS = Path(__file__).resolve().parent
 YEAR_RE = re.compile(r"^(\d{4})/.+\.(tiff|vrt)$")
+COG_RE = re.compile(r"^(\d{4})/.+\.tiff$")
+INDEX = "aef_index.parquet"
 
 
 def run(script: str, *args: str) -> None:
@@ -106,13 +110,20 @@ def year_of(key: str) -> int | None:
     return int(m[1]) if m else None
 
 
+def cog_years(sig: dict) -> set[int]:
+    """The years that have at least one COG; a VRT left behind does not count."""
+    return {int(m[1]) for k in sig if (m := COG_RE.match(k))}
+
+
 def diff(old: dict, new: dict) -> dict:
     added = sorted(new.keys() - old.keys())
     removed = sorted(old.keys() - new.keys())
     changed = sorted(k for k in new.keys() & old.keys() if new[k] != old[k])
-    old_years = {year_of(k) for k in old} - {None}
-    new_years = {year_of(k) for k in new} - {None}
-    touched = {year_of(k) for k in added + removed + changed} - {None}
+    old_years = cog_years(old)
+    new_years = cog_years(new)
+    # a moved VRT changes items but not the imagery, so only COGs schedule
+    # an overview
+    touched = {int(m[1]) for k in added + removed + changed if (m := COG_RE.match(k))}
     return {
         "added": len(added), "removed": len(removed), "changed": len(changed),
         "new_years": sorted(new_years - old_years),
@@ -131,7 +142,24 @@ def output(**values: str) -> None:
                 fh.write(f"{k}={v}\n")
 
 
+def set_aside_overviews(keep: list[int]) -> None:
+    """Move local overviews of the years not rebuilt now out of the tree.
+
+    assemble.py records any overview file it finds, and publish.py uploads it,
+    so an old file left in a reused checkout would replace a newer published
+    one. Without the file, assemble.py keeps the tracked asset as it is.
+    """
+    stale = WORK / "sync" / "set-aside-overviews"
+    for path in sorted((COLL / "overviews").glob("aef-*-overview.tif")):
+        year = int(path.name.split("-")[1])
+        if year not in keep:
+            stale.mkdir(parents=True, exist_ok=True)
+            path.replace(stale / path.name)
+            print(f"set aside {path.name} (not rebuilt in this run) in {stale}")
+
+
 def rebuild(years: list[int], thumbnail: int | None) -> None:
+    set_aside_overviews(years)
     if not CHECKSUMS.exists():
         fetch_checksums()
     run("checksums.py", str(LISTING), str(CHECKSUMS))
@@ -175,7 +203,7 @@ def main() -> int:
     if fetch_previous():
         old = signature(PREVIOUS)
         report = diff(old, new)
-        old_years = sorted({year_of(k) for k in old} - {None})
+        old_years = sorted(cog_years(old))
     else:
         report = diff({}, new)
         report["note"] = "no listing state in the bucket yet"
@@ -185,6 +213,15 @@ def main() -> int:
     moved = report["added"] + report["removed"] + report["changed"]
     print(f"\nlisting diff: {report['added']} added, {report['removed']} removed, "
           f"{report['changed']} changed; new years: {report['new_years'] or 'none'}")
+    index_moved = before is not None and before.get("files", {}).get(INDEX) != now["files"].get(INDEX)
+    if not moved and index_moved and not args.force:
+        # The publisher's index supplies the footprints and grid of every
+        # item: rebuild the items, the coverage and the tree, no overview.
+        print(f"{INDEX} changed without a COG or VRT moving: rebuilding the items")
+        rebuild([], None)
+        output(changed="true", state="true", years="")
+        print("\nrebuilt; publish with tools/publish.py, then tools/publish_state.py")
+        return 0
     if not moved and not args.force:
         # Only the probe state moved (an index regenerated with the same
         # files): record it so the next probe is quiet, rebuild nothing.
@@ -193,7 +230,7 @@ def main() -> int:
         return 0
 
     years = report["years"]
-    new_years = sorted({year_of(k) for k in new} - {None})
+    new_years = sorted(cog_years(new))
     newest_moved = bool(new_years) and (not old_years or old_years[-1] != new_years[-1])
     thumbnail = new_years[-1] if new_years and (new_years[-1] in years or newest_moved) else None
     rebuild(years, thumbnail)

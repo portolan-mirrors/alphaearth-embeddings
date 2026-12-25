@@ -117,7 +117,7 @@
       ]
     }
   },
-  "updated": "2026-12-25T01:06:00Z",
+  "updated": "2026-12-25T01:38:38Z",
   "item_assets": {
     "data": {
       "type": "image/tiff; application=geotiff; profile=cloud-optimized",
@@ -724,8 +724,8 @@
       "roles": [
         "collection-mirror"
       ],
-      "file:size": 216440912,
-      "file:checksum": "12206092e4d6f176f829e4d9d751a8ed96d7327aaa0ab79e612b855e639e1a0b5236",
+      "file:size": 217479771,
+      "file:checksum": "12205f0da35fe03777eb22a4d221799b8fa7df1d72afa9603c70339d9d4fa98066cd",
       "table:row_count": 302466
     },
     "overview-2025": {
@@ -1213,7 +1213,7 @@
       "href": "./styles/coverage.json",
       "type": "application/vnd.mapbox.style+json",
       "title": "COG footprints, latest year",
-      "description": "MapLibre style over coverage.pmtiles: the footprint of each COG of the newest year, colored by UTM zone parity.",
+      "description": "MapLibre style over coverage.pmtiles: the footprint of each COG of the newest year, colored by UTM hemisphere (zones ending in N or S).",
       "roles": [
         "style"
       ],
@@ -1228,8 +1228,8 @@
       "roles": [
         "visual"
       ],
-      "file:size": 82844091,
-      "file:checksum": "1220c15fe96be2125b32c9e6eb168f73c536d8833798b6a6ad0c6916dc22d5f71c3b"
+      "file:size": 82844092,
+      "file:checksum": "12207f3c27b95b2db0a227937505541c549f191d41026eaa278f356bb94aea1d46bf"
     },
     "coverage-data": {
       "href": "./coverage.parquet",
@@ -1239,8 +1239,8 @@
       "roles": [
         "data"
       ],
-      "file:size": 15895632,
-      "file:checksum": "122031de1015c1bd204be32f15b1e32843f31ab19a2ad53c65864f6cb8903f47dfe5"
+      "file:size": 15895599,
+      "file:checksum": "1220164298ad8b3eaddb0ca50a01829f834583780371ba984b38a9f6cb65e49b2f75"
     },
     "thumbnail": {
       "href": "./thumbnail.png",

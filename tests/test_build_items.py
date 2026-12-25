@@ -59,6 +59,9 @@ check(p["proj:code"] == "EPSG:32610" and p["proj:shape"] == [8192, 8192], "proje
 check(p["aef:ee_image"] == "GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL/x086q72fv2f9q1x4a"
       and p["aef:ee_offset"] == [8192, 0], "Earth Engine image and offset")
 check(it["assets"]["data"]["href"] == f"https://data.source.coop/tge-labs/aef/v1/annual/{KEY}.tiff", "COG href")
+check(it["assets"]["vrt"]["proj:transform"] == [10.0, 0.0, W, 0.0, -10.0, S + 81920.0],
+      f"the VRT is north-up: {it['assets']['vrt']['proj:transform']}")
+check("proj:transform" not in it["assets"]["data"], "the COG uses the item's bottom-up transform")
 check(it["assets"]["vrt"]["file:checksum"] == "d50110" + "d" * 32, "VRT md5 checksum")
 check(p["updated"] == "2025-11-06T02:26:10Z" and p["aef:footprint"] == "index", "updated and footprint source")
 check(it["bbox"][0] <= -125.08 and it["bbox"][3] >= 45.86, f"bbox covers the footprint: {it['bbox']}")

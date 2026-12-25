@@ -28,6 +28,8 @@ from publish import (  # noqa: E402
     collect_uploads,
     content_type_for,
     is_unchanged,
+    multipart_etag,
+    phases,
     split_s3_uri,
     unedited_sentinels,
     upload_all,
@@ -139,7 +141,48 @@ with tempfile.TemporaryDirectory() as tmp:
     check(not is_unchanged(upload, {"other": (5, digest)}), "key mismatch")
     check(not is_unchanged(upload, {"k": (5, "0" * 32)}), "etag differs")
     check(not is_unchanged(upload, {"k": (9, digest)}), "size differs")
-    check(is_unchanged(upload, {"k": (5, "abc-2")}), "multipart: size only")
+    check(not is_unchanged(upload, {"k": (5, "abc-2")}), "multipart: a wrong ETag is changed")
+    check(not is_unchanged(upload, {"k": (5, "abc-x")}), "multipart: a malformed ETag is changed")
+
+# A multipart ETag is the md5 of the part md5s; equal-length contents differ.
+with tempfile.TemporaryDirectory() as tmp:
+    a = Path(tmp) / "a.bin"
+    a.write_bytes(b"0123456789")
+    b = Path(tmp) / "b.bin"
+    b.write_bytes(b"9876543210")
+    parts = [hashlib.md5(b"0123").digest(), hashlib.md5(b"4567").digest(),  # noqa: S324
+             hashlib.md5(b"89").digest()]  # noqa: S324
+    expect = hashlib.md5(b"".join(parts)).hexdigest() + "-3"  # noqa: S324
+    check(multipart_etag(a, 3, part_size=4) == expect, "multipart ETag of the local bytes")
+    check(multipart_etag(b, 3, part_size=4) != expect, "equal-length contents differ")
+    check(multipart_etag(a, 2, part_size=4) is None, "another part count is no match")
+
+# --- symlinks are refused ----------------------------------------------
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root / "catalog").mkdir()
+    secret = write(root / "work" / "private.txt", "secret")
+    (root / "catalog" / "leak.txt").symlink_to(secret)
+    try:
+        collect_uploads({"write_prefix": "s3://b/p", "publish_dir": "catalog"}, root)
+        check(False, "a symlink to a file outside catalog/ is refused")
+    except SystemExit as exc:
+        check("symlink" in str(exc), "a symlink to a file outside catalog/ is refused")
+
+# --- upload order: referenced files before the documents that link them ----
+def _u(rel: str) -> Upload:
+    return Upload(Path("/c") / rel, "p/" + rel, "x")
+
+ordered = phases([_u("catalog.json"), _u("c/2017/catalog.json"), _u("c/2017/z/b/i.json"),
+                  _u("c/collection.json"), _u("c/items.parquet"), _u("c/styles/s.json"),
+                  _u("c/README.md")])
+names = {name: [u.key for u in batch] for name, batch in ordered}
+check([n for n, _ in ordered] == ["assets", "items", "catalogs"], "three phases in order")
+check(set(names["assets"]) == {"p/c/items.parquet", "p/c/styles/s.json", "p/c/README.md"},
+      "data, styles and docs go first")
+check(names["items"] == ["p/c/2017/z/b/i.json"], "items second")
+check(names["catalogs"][-1] == "p/catalog.json" and names["catalogs"][0] == "p/c/2017/catalog.json",
+      "catalogs last, deepest first, the root at the very end")
 
 # --- the sentinel guard ------------------------------------------------
 check(
